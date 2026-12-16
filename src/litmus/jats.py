@@ -527,3 +527,57 @@ def extract_suppl_hrefs(xml_bytes: bytes) -> tuple[str, ...]:
         if href:
             hrefs.append(href)
     return tuple(dict.fromkeys(hrefs))
+
+
+def _extract_first_text(elements: list[ET.Element]) -> str:
+    for el in elements:
+        text = _text_content(el)
+        if text:
+            return text
+    return ""
+
+
+def extract_jats_metadata(xml_bytes: bytes) -> dict[str, Any]:
+    """Extract DOI, title, journal title, and publication year from JATS front matter."""
+    empty: dict[str, Any] = {"doi": "", "title": "", "journal": "", "year": None}
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
+        return empty
+
+    front_els = _iter_local(root, "front")
+    front = front_els[0] if front_els else None
+    meta_scope = front if front is not None else root
+
+    article_meta_els = _iter_local(meta_scope, "article-meta")
+    article_meta = article_meta_els[0] if article_meta_els else None
+
+    journal_meta_els = _iter_local(meta_scope, "journal-meta")
+    journal = ""
+    if journal_meta_els:
+        journal = _extract_first_text(_iter_local(journal_meta_els[0], "journal-title"))
+
+    if article_meta is None:
+        return {"doi": "", "title": "", "journal": journal, "year": None}
+
+    doi = ""
+    for el in _iter_local(article_meta, "article-id"):
+        if el.attrib.get("pub-id-type", "").strip().lower() == "doi":
+            raw_doi = _text_content(el)
+            doi = _DOI_PREFIX_RE.sub("", raw_doi).strip()
+            if doi:
+                break
+
+    title = _extract_first_text(_iter_local(article_meta, "article-title"))
+    if not journal:
+        journal = _extract_first_text(_iter_local(article_meta, "journal-title"))
+
+    year: int | None = None
+    for pub_date in _iter_local(article_meta, "pub-date"):
+        year_text = _extract_first_text(_iter_local(pub_date, "year"))
+        if year_text:
+            ym = _YEAR_RE.search(year_text)
+            if ym:
+                year = int(ym.group(1))
+                break
+
+    return {"doi": doi, "title": title, "journal": journal, "year": year}

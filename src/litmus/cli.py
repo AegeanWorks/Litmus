@@ -152,15 +152,18 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             contact_email=args.contact_email,
             offline=args.offline,
             render_card=args.render_card,
+            source=args.source,
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
         return 3
-    except urllib.error.URLError as exc:
+    except (urllib.error.URLError, TimeoutError) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
         print(
             f"Error: upstream API unavailable ({exc})\n"
-            "Why: Europe PMC / Crossref / OpenAlex returned a network or HTTP error after retries.\n"
-            "Fix: Retry shortly or pass --offline to audit previously cached papers.",
+            "Why: Europe PMC / NCBI / OpenAlex / Crossref returned a network, timeout, or HTTP error after retries.\n"
+            "Fix: Retry shortly, try --source ncbi or --source openalex, or pass --offline to audit cached papers.",
             file=sys.stderr,
         )
         return 1
@@ -225,6 +228,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_sweep.add_argument("--offline", action="store_true", help="Read local cache only")
     p_sweep.add_argument(
         "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
+    )
+    p_sweep.add_argument(
+        "--source",
+        choices=("auto", "ncbi", "openalex", "epmc"),
+        default="auto",
+        help="Paper discovery source (default: auto, tries Europe PMC then NCBI PMC)",
     )
     p_sweep.set_defaults(func=_cmd_sweep)
 

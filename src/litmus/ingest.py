@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -21,6 +22,8 @@ from litmus.parse import load_tables_from_path
 
 FetchFn = Callable[[str, dict[str, str], float], bytes]
 _RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
+_DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNORECASE)
+_PMCID_RE = re.compile(r"(PMC\d+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,7 @@ def default_http_fetch(
     *,
     max_retries: int = 3,
 ) -> bytes:
-    """Fetch URL with stdlib urllib, explicit timeout, gzip support, and 429/5xx backoff."""
+    """Fetch URL with stdlib urllib, explicit timeout, gzip support, and retryable error backoff."""
     req = urllib.request.Request(url, headers=headers, method="GET")
     for attempt in range(max_retries + 1):
         try:
@@ -55,7 +58,12 @@ def default_http_fetch(
                 raise
             retry_after = exc.headers.get("Retry-After") if exc.headers else None
             delay = float(retry_after) if retry_after and retry_after.isdigit() else (1.0 * (2**attempt))
+            exc.close()
             time.sleep(min(delay, 10.0))
+        except (urllib.error.URLError, TimeoutError):
+            if attempt >= max_retries:
+                raise
+            time.sleep(min(1.0 * (2**attempt), 10.0))
     raise RuntimeError(f"Exhausted HTTP retries for {url}")
 
 
@@ -190,6 +198,115 @@ def search_europe_pmc(
     payload, digest = cache.fetch_json(url)
     results = payload.get("resultList", {}).get("result", [])
     return list(results), digest
+
+
+def _normalize_pmcid(raw_id: Any) -> str:
+    text = str(raw_id or "").strip()
+    if not text:
+        return ""
+    match = _PMCID_RE.search(text)
+    if match:
+        return match.group(1).upper()
+    if text.isdigit():
+        return f"PMC{text}"
+    return ""
+
+
+def search_ncbi_pmc(
+    cache: ContentCache,
+    term: str,
+    *,
+    retmax: int = 25,
+) -> tuple[list[str], str]:
+    """Search NCBI PMC E-utilities esearch and return normalized ['PMC...', ...] IDs."""
+    params = urllib.parse.urlencode(
+        {
+            "db": "pmc",
+            "term": term,
+            "retmax": min(max(1, retmax), 1000),
+            "retmode": "json",
+        }
+    )
+    url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?{params}"
+    payload, digest = cache.fetch_json(url)
+    raw_ids = payload.get("esearchresult", {}).get("idlist", [])
+    pmcids: list[str] = []
+    for raw_id in raw_ids:
+        normalized = _normalize_pmcid(raw_id)
+        if normalized:
+            pmcids.append(normalized)
+    return pmcids, digest
+
+
+def ncbi_pmc_xml_url(pmcid: str) -> str:
+    """Build the NCBI PMC efetch full-text JATS XML URL for a PMCID."""
+    cleaned = pmcid.strip()
+    numeric_id = cleaned[3:] if cleaned.upper().startswith("PMC") else cleaned
+    encoded_id = urllib.parse.quote(numeric_id, safe="")
+    return f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id={encoded_id}&retmode=xml"
+
+
+def fetch_ncbi_pmc_xml(cache: ContentCache, pmcid: str) -> tuple[bytes, str]:
+    """Fetch full-text JATS XML from NCBI PMC efetch."""
+    resp = cache.fetch(ncbi_pmc_xml_url(pmcid))
+    return resp.body, resp.sha256
+
+
+def _normalize_openalex_work(item: dict[str, Any]) -> dict[str, Any]:
+    ids = item.get("ids") if isinstance(item.get("ids"), dict) else {}
+    raw_doi = str(item.get("doi") or ids.get("doi") or "").strip()
+    doi = _DOI_PREFIX_RE.sub("", raw_doi).strip()
+    pmcid = _normalize_pmcid(ids.get("pmcid"))
+    title = str(item.get("title") or "").strip()
+
+    journal_title = ""
+    primary_loc = item.get("primary_location")
+    if isinstance(primary_loc, dict):
+        source = primary_loc.get("source")
+        if isinstance(source, dict):
+            journal_title = str(source.get("display_name") or "").strip()
+
+    raw_year = item.get("publication_year")
+    pub_year = str(raw_year).strip() if raw_year is not None else ""
+
+    return {
+        "doi": doi,
+        "pmcid": pmcid,
+        "title": title,
+        "journalTitle": journal_title,
+        "pubYear": pub_year,
+        "inEPMC": "N",
+        "hasSuppl": "N",
+    }
+
+
+def search_openalex_oa(
+    cache: ContentCache,
+    *,
+    year: int = 2026,
+    per_page: int = 25,
+    search_query: str = "",
+) -> tuple[list[dict[str, Any]], str]:
+    """Search OpenAlex open-access works and normalize into sweep record format."""
+    params_dict: dict[str, Any] = {
+        "filter": f"is_oa:true,publication_year:{year}",
+        "per-page": min(max(1, per_page), 200),
+        "select": "doi,title,publication_year,ids,primary_location",
+        "mailto": cache.contact_email,
+    }
+    cleaned_query = search_query.strip()
+    if cleaned_query:
+        params_dict["search"] = cleaned_query
+    params = urllib.parse.urlencode(params_dict, safe=":,")
+    url = f"https://api.openalex.org/works?{params}"
+    payload, digest = cache.fetch_json(url)
+    results = payload.get("results", [])
+    records = [
+        _normalize_openalex_work(item)
+        for item in results
+        if isinstance(item, dict)
+    ]
+    return records, digest
 
 
 def extract_tables_from_suppl_zip(

@@ -8,9 +8,9 @@
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `25`
 - **Total Classes**: `16`
-- **Total Top-Level Functions**: `94`
-- **Total Class Methods**: `31`
-- **Total Source Lines**: `4808`
+- **Total Top-Level Functions**: `108`
+- **Total Class Methods**: `37`
+- **Total Source Lines**: `5477`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`25` module(s))
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `243` lines
+**Size**: `252` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -169,7 +169,7 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `215` lines
+**Size**: `332` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -182,11 +182,17 @@
   - Method `.fetch_json(url, *, timeout)` - *Fetch and decode JSON, returning (parsed_dict, sha256).*
 
 **Functions:**
-- `def default_http_fetch(url, headers, timeout, *, max_retries)` - *Fetch URL with stdlib urllib, explicit timeout, gzip support, and 429/5xx backoff.*
+- `def default_http_fetch(url, headers, timeout, *, max_retries)` - *Fetch URL with stdlib urllib, explicit timeout, gzip support, and retryable error backoff.*
 - `def extract_crossref_retractions(crossref_payload)` - *Extract retraction notices from Crossref `updated-by` (Retraction Watch) and `update-to`.*
 - `def fetch_crossref_work(cache, doi)` - *Fetch Crossref metadata for a DOI (polite pool via mailto).*
 - `def fetch_openalex_work(cache, doi)` - *Fetch OpenAlex singleton work by DOI ($0 keyless endpoint).*
 - `def search_europe_pmc(cache, query, *, page_size)` - *Search Europe PMC for open-access papers with supplementary data.*
+- `def _normalize_pmcid(raw_id)`
+- `def search_ncbi_pmc(cache, term, *, retmax)` - *Search NCBI PMC E-utilities esearch and return normalized ['PMC...', ...] IDs.*
+- `def ncbi_pmc_xml_url(pmcid)` - *Build the NCBI PMC efetch full-text JATS XML URL for a PMCID.*
+- `def fetch_ncbi_pmc_xml(cache, pmcid)` - *Fetch full-text JATS XML from NCBI PMC efetch.*
+- `def _normalize_openalex_work(item)`
+- `def search_openalex_oa(cache, *, year, per_page, search_query)` - *Search OpenAlex open-access works and normalize into sweep record format.*
 - `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes)` - *Safely extract tabular supplementary files (.csv, .tsv, .xlsx) from a ZIP archive.*
 
 ---
@@ -209,7 +215,7 @@
 ### [`src/litmus/jats.py`](src/litmus/jats.py)
 > *JATS full-text XML parser for tables, bibliography citations, stat claims, and suppl links.*
 
-**Size**: `529` lines
+**Size**: `583` lines
 
 **Functions:**
 - `def _local_name(tag)`
@@ -229,6 +235,8 @@
 - `def _snippet_around(text, start, end, radius)`
 - `def extract_jats_stat_claims(xml_text)` - *Extract APA-style test statistics and mean ± SD (n = N) triples from JATS text.*
 - `def extract_suppl_hrefs(xml_bytes)` - *Extract xlink:href targets from supplementary-material and media tags.*
+- `def _extract_first_text(elements)`
+- `def extract_jats_metadata(xml_bytes)` - *Extract DOI, title, journal title, and publication year from JATS front matter.*
 
 ---
 
@@ -278,19 +286,25 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `430` lines
+**Size**: `587` lines
 
 **Functions:**
 - `def _extract_journal_and_year(record)`
 - `def _extract_authors(record)`
 - `def _close_http_error(exc)`
 - `def _check_retraction_gate(doi, cache, warnings)`
-- `def _fetch_epmc_fulltext(pmcid, cache, warnings)`
+- `def _fetch_fulltext_with_fallback(pmcid, *, in_epmc, cache, warnings)`
+- `def _already_retracted_result(*, doi, pmcid, title, retraction_notices, warnings)`
 - `def _fetch_suppl_tables(pmcid, cache, warnings)`
 - `def _audit_citations(citations, cache, max_citations)`
 - `def _audit_stat_claims(stat_claims)`
 - `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
-- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review)` - *Search Europe PMC and run full forensic audits across matching open-access papers.*
+- `def _looks_like_epmc_query(query)`
+- `def _resolve_ncbi_term(query)`
+- `def _ncbi_stub_record(pmcid)`
+- `def _discover_ncbi_records(cache, query, limit)`
+- `def _discover_records(cache, query, *, limit, source)`
+- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source)` - *Search open-access literature and run full forensic audits across matching papers.*
 
 ---
 
@@ -374,7 +388,7 @@
 ### [`tests/test_sweep.py`](tests/test_sweep.py)
 > *Offline unit and end-to-end tests for JATS parsing and the EPMC sweep engine.*
 
-**Size**: `388` lines
+**Size**: `720` lines
 
 **Classes:**
 - `class TestJatsAndSweep`
@@ -382,6 +396,12 @@
   - Method `.test_run_sweep_end_to_end_offline()`
   - Method `.test_corrupt_or_404_suppl_zip_gracefully_handled()`
   - Method `.test_include_review_and_max_citations()`
+  - Method `.test_run_sweep_source_ncbi_offline()`
+  - Method `.test_run_sweep_source_openalex_offline()`
+  - Method `.test_run_sweep_auto_fallback_on_epmc_timeout_and_503()`
+  - Method `.test_epmc_fulltext_fallback_to_ncbi_pmc()`
+  - Method `.test_default_http_fetch_retries_transient_timeout_and_urlerror()`
+  - Method `.test_cli_sweep_source_option_and_timeout_error_handling()`
 
 **Functions:**
 - `def _make_prng_zip_bytes()`

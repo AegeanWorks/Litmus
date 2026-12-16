@@ -25,11 +25,16 @@ from litmus.ingest import (
     extract_crossref_retractions,
     extract_tables_from_suppl_zip,
     fetch_crossref_work,
+    fetch_ncbi_pmc_xml,
     fetch_openalex_work,
+    ncbi_pmc_xml_url,
     search_europe_pmc,
+    search_ncbi_pmc,
+    search_openalex_oa,
 )
 from litmus.jats import (
     extract_jats_citations,
+    extract_jats_metadata,
     extract_jats_plain_text,
     extract_jats_stat_claims,
     extract_jats_tables,
@@ -39,6 +44,9 @@ from litmus.render import render_evidence_card
 from litmus.xthreads import draft_thread_for_pack
 
 _EPMC_REST_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+_DEFAULT_NCBI_TERM = "open access[filter] AND 2025:2026[pdat]"
+_EPMC_QUERY_TOKENS = ("HAS_SUPPL:", "HAS_FT:", "SRC:", "PUB_YEAR:", "OPEN_ACCESS:")
+_VALID_SWEEP_SOURCES = frozenset({"auto", "ncbi", "openalex", "epmc"})
 _NETWORK_OR_PARSE_ERRORS = (
     urllib.error.URLError,
     TimeoutError,
@@ -121,20 +129,63 @@ def _check_retraction_gate(
     return extract_crossref_retractions(cr_payload)
 
 
-def _fetch_epmc_fulltext(
+def _fetch_fulltext_with_fallback(
     pmcid: str,
+    *,
+    in_epmc: bool,
     cache: ContentCache,
     warnings: list[str],
-) -> tuple[bytes, str] | None:
-    encoded = urllib.parse.quote(pmcid, safe="")
-    url = f"{_EPMC_REST_BASE}/{encoded}/fullTextXML"
+) -> tuple[bytes, str, str] | None:
+    if in_epmc:
+        encoded = urllib.parse.quote(pmcid, safe="")
+        epmc_url = f"{_EPMC_REST_BASE}/{encoded}/fullTextXML"
+        try:
+            resp = cache.fetch(epmc_url)
+            return resp.body, resp.sha256, epmc_url
+        except (urllib.error.URLError, TimeoutError, FileNotFoundError) as exc:
+            _close_http_error(exc)
+            warnings.append(
+                f"fullTextXML fetch failed for {pmcid} ({exc}); falling back to NCBI PMC"
+            )
+        except _NETWORK_OR_PARSE_ERRORS as exc:
+            _close_http_error(exc)
+            warnings.append(f"fullTextXML fetch failed for {pmcid}: {exc}")
+            return None
+
+    ncbi_url = ncbi_pmc_xml_url(pmcid)
     try:
-        resp = cache.fetch(url)
+        xml_bytes, xml_sha = fetch_ncbi_pmc_xml(cache, pmcid)
+        return xml_bytes, xml_sha, ncbi_url
     except _NETWORK_OR_PARSE_ERRORS as exc:
         _close_http_error(exc)
-        warnings.append(f"fullTextXML fetch failed for {pmcid}: {exc}")
+        warnings.append(f"NCBI PMC XML fetch failed for {pmcid}: {exc}")
         return None
-    return resp.body, resp.sha256
+
+
+def _already_retracted_result(
+    *,
+    doi: str,
+    pmcid: str,
+    title: str,
+    retraction_notices: list[dict[str, str]],
+    warnings: list[str],
+) -> dict[str, Any]:
+    return {
+        "doi": doi,
+        "pmcid": pmcid,
+        "title": title,
+        "status": "already_retracted",
+        "retraction_notices": retraction_notices,
+        "tables_count": 0,
+        "citations_count": 0,
+        "stat_claims_count": 0,
+        "findings_count": 0,
+        "verified_count": 0,
+        "review_count": 0,
+        "findings": [],
+        "packs": [],
+        "warnings": warnings,
+    }
 
 
 def _fetch_suppl_tables(
@@ -252,22 +303,13 @@ def audit_paper_from_epmc_record(
 
     retraction_notices = _check_retraction_gate(doi, cache, warnings)
     if retraction_notices:
-        return {
-            "doi": doi,
-            "pmcid": pmcid,
-            "title": title,
-            "status": "already_retracted",
-            "retraction_notices": retraction_notices,
-            "tables_count": 0,
-            "citations_count": 0,
-            "stat_claims_count": 0,
-            "findings_count": 0,
-            "verified_count": 0,
-            "review_count": 0,
-            "findings": [],
-            "packs": [],
-            "warnings": warnings,
-        }
+        return _already_retracted_result(
+            doi=doi,
+            pmcid=pmcid,
+            title=title,
+            retraction_notices=retraction_notices,
+            warnings=warnings,
+        )
 
     jats_tables: tuple[PaperTable, ...] = ()
     citations: tuple[CitationRecord, ...] = ()
@@ -275,13 +317,39 @@ def audit_paper_from_epmc_record(
     paper_text = abstract
     source_urls: list[str] = []
 
-    if pmcid and str(record.get("inEPMC") or "").upper() == "Y":
-        encoded = urllib.parse.quote(pmcid, safe="")
-        source_urls.append(f"{_EPMC_REST_BASE}/{encoded}/fullTextXML")
-        fetched = _fetch_epmc_fulltext(pmcid, cache, warnings)
+    if pmcid:
+        in_epmc = str(record.get("inEPMC") or "").upper() == "Y"
+        fetched = _fetch_fulltext_with_fallback(
+            pmcid,
+            in_epmc=in_epmc,
+            cache=cache,
+            warnings=warnings,
+        )
         if fetched is not None:
-            xml_bytes, xml_sha = fetched
+            xml_bytes, xml_sha, xml_url = fetched
+            source_urls.append(xml_url)
             xml_text = xml_bytes.decode("utf-8", errors="replace")
+            if not doi or not title or not journal or year is None:
+                jats_meta = extract_jats_metadata(xml_bytes)
+                if not doi and jats_meta["doi"]:
+                    doi = str(jats_meta["doi"])
+                    retraction_notices = _check_retraction_gate(doi, cache, warnings)
+                    if retraction_notices:
+                        if not title and jats_meta["title"]:
+                            title = str(jats_meta["title"])
+                        return _already_retracted_result(
+                            doi=doi,
+                            pmcid=pmcid,
+                            title=title,
+                            retraction_notices=retraction_notices,
+                            warnings=warnings,
+                        )
+                if not title and jats_meta["title"]:
+                    title = str(jats_meta["title"])
+                if not journal and jats_meta["journal"]:
+                    journal = str(jats_meta["journal"])
+                if year is None and jats_meta["year"] is not None:
+                    year = int(jats_meta["year"])
             jats_tables = extract_jats_tables(
                 xml_bytes,
                 source_file=f"{pmcid}_fullText.xml",
@@ -366,6 +434,88 @@ def audit_paper_from_epmc_record(
     }
 
 
+def _looks_like_epmc_query(query: str) -> bool:
+    stripped = query.strip()
+    if not stripped:
+        return True
+    upper = stripped.upper()
+    return any(token in upper for token in _EPMC_QUERY_TOKENS)
+
+
+def _resolve_ncbi_term(query: str) -> str:
+    if _looks_like_epmc_query(query):
+        return _DEFAULT_NCBI_TERM
+    return query.strip()
+
+
+def _ncbi_stub_record(pmcid: str) -> dict[str, Any]:
+    return {
+        "doi": "",
+        "pmcid": pmcid,
+        "title": "",
+        "journalTitle": "",
+        "pubYear": None,
+        "inEPMC": "N",
+        "hasSuppl": "N",
+    }
+
+
+def _discover_ncbi_records(
+    cache: ContentCache,
+    query: str,
+    limit: int,
+) -> tuple[list[dict[str, Any]], str, str]:
+    term = _resolve_ncbi_term(query)
+    pmcids, search_sha256 = search_ncbi_pmc(cache, term, retmax=limit)
+    return [_ncbi_stub_record(pid) for pid in pmcids], search_sha256, "ncbi"
+
+
+def _discover_records(
+    cache: ContentCache,
+    query: str,
+    *,
+    limit: int,
+    source: str,
+) -> tuple[list[dict[str, Any]], str, str]:
+    norm_source = source.strip().lower()
+    if norm_source not in _VALID_SWEEP_SOURCES:
+        raise ValueError(
+            f"Unsupported sweep source: {source!r}\n"
+            "Why: source must be one of auto, ncbi, openalex, epmc.\n"
+            "Fix: Pass --source with a valid option."
+        )
+    if norm_source == "epmc":
+        records, search_sha256 = search_europe_pmc(cache, query, page_size=limit)
+        return records, search_sha256, "epmc"
+    if norm_source == "ncbi":
+        return _discover_ncbi_records(cache, query, limit)
+    if norm_source == "openalex":
+        oa_query = "" if _looks_like_epmc_query(query) else query.strip()
+        raw_records, search_sha256 = search_openalex_oa(
+            cache,
+            per_page=limit,
+            search_query=oa_query,
+        )
+        filtered = [
+            rec
+            for rec in raw_records
+            if str(rec.get("doi") or "").strip() or str(rec.get("pmcid") or "").strip()
+        ]
+        return filtered, search_sha256, "openalex"
+
+    auto_errors: tuple[type[BaseException], ...] = (
+        (urllib.error.URLError, TimeoutError, FileNotFoundError)
+        if cache.offline
+        else (urllib.error.URLError, TimeoutError)
+    )
+    try:
+        records, search_sha256 = search_europe_pmc(cache, query, page_size=limit)
+        return records, search_sha256, "epmc"
+    except auto_errors as exc:
+        _close_http_error(exc)
+        return _discover_ncbi_records(cache, query, limit)
+
+
 def run_sweep(
     query: str,
     *,
@@ -379,8 +529,9 @@ def run_sweep(
     max_citations: int = 25,
     check_suppl: bool = True,
     include_review: bool = False,
+    source: str = "auto",
 ) -> dict[str, Any]:
-    """Search Europe PMC and run full forensic audits across matching open-access papers."""
+    """Search open-access literature and run full forensic audits across matching papers."""
     cache = ContentCache(
         Path(cache_dir),
         contact_email=contact_email,
@@ -390,7 +541,12 @@ def run_sweep(
     out_root = Path(out_dir)
     out_root.mkdir(parents=True, exist_ok=True)
 
-    records, search_sha256 = search_europe_pmc(cache, query, page_size=limit)
+    records, search_sha256, active_source = _discover_records(
+        cache,
+        query,
+        limit=limit,
+        source=source,
+    )
     selected = records[: max(0, limit)]
 
     paper_results: list[dict[str, Any]] = []
@@ -416,6 +572,7 @@ def run_sweep(
     ]
     return {
         "query": query,
+        "source": active_source,
         "search_sha256": search_sha256,
         "papers_queried": len(selected),
         "papers_audited": sum(1 for r in paper_results if r["status"] == "audited"),
