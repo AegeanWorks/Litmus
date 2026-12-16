@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,6 +20,7 @@ from litmus.models import PaperTable
 from litmus.parse import load_tables_from_path
 
 FetchFn = Callable[[str, dict[str, str], float], bytes]
+_RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -31,15 +33,30 @@ class CachedResponse:
     from_cache: bool
 
 
-def default_http_fetch(url: str, headers: dict[str, str], timeout: float = 30.0) -> bytes:
-    """Fetch URL with stdlib urllib, explicit timeout, and gzip support."""
+def default_http_fetch(
+    url: str,
+    headers: dict[str, str],
+    timeout: float = 30.0,
+    *,
+    max_retries: int = 3,
+) -> bytes:
+    """Fetch URL with stdlib urllib, explicit timeout, gzip support, and 429/5xx backoff."""
     req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
-        raw = resp.read()
-        encoding = resp.headers.get("Content-Encoding", "").lower()
-        if encoding == "gzip":
-            return gzip.decompress(raw)
-        return raw
+    for attempt in range(max_retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+                raw = resp.read()
+                encoding = resp.headers.get("Content-Encoding", "").lower()
+                if encoding == "gzip":
+                    return gzip.decompress(raw)
+                return raw
+        except urllib.error.HTTPError as exc:
+            if exc.code not in _RETRYABLE_STATUSES or attempt >= max_retries:
+                raise
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            delay = float(retry_after) if retry_after and retry_after.isdigit() else (1.0 * (2**attempt))
+            time.sleep(min(delay, 10.0))
+    raise RuntimeError(f"Exhausted HTTP retries for {url}")
 
 
 class ContentCache:

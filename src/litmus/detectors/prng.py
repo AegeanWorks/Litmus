@@ -6,6 +6,8 @@ import math
 import random
 from dataclasses import dataclass
 
+import numpy as np
+
 from litmus.context import assess_table_context
 from litmus.io_utils import sha256_bytes
 from litmus.models import ConfidenceTier, ContextStatus, Finding, PaperTable, ParsedNumber
@@ -42,60 +44,166 @@ class PrngMatch:
     stream_sha256: str
 
 
-def _generate_stream(family: str, distribution: str, seed: int, length: int) -> list[float]:
-    import numpy as np
-
+def _generate_stream(family: str, distribution: str, seed: int, length: int) -> np.ndarray:
+    """Generate a deterministic float64 PRNG stream for the given family and seed."""
     if family == "numpy_pcg64":
         rng = np.random.default_rng(seed)
-        arr = rng.random(length) if distribution == "uniform" else rng.standard_normal(length)
-        return arr.tolist()
+        return rng.random(length) if distribution == "uniform" else rng.standard_normal(length)
     if family == "numpy_mt19937":
         rng = np.random.RandomState(seed)
-        arr = rng.random_sample(length) if distribution == "uniform" else rng.standard_normal(length)
-        return arr.tolist()
+        return rng.random_sample(length) if distribution == "uniform" else rng.standard_normal(length)
     if family == "python_random":
         rng = random.Random(seed)
         if distribution == "uniform":
-            return [rng.random() for _ in range(length)]
-        return [rng.gauss(0.0, 1.0) for _ in range(length)]
+            vals = [rng.random() for _ in range(length)]
+        else:
+            vals = [rng.gauss(0.0, 1.0) for _ in range(length)]
+        return np.asarray(vals, dtype=np.float64)
     raise ValueError(f"Unknown PRNG family: {family}")
 
 
-def _fit_and_check_window(
-    scaled_target: list[int],
+def _prepare_ordering_target(
+    target_vec: list[int],
     scale: float,
-    window: list[float],
-    rounding_mode: str,
+) -> tuple[np.ndarray, float, np.ndarray, float]:
+    """Precompute target array, mean, centered deviations, and sum of squares."""
+    target_arr = np.asarray(target_vec, dtype=np.float64)
+    x_arr = target_arr / scale
+    mean_x = float(x_arr.mean())
+    dx = x_arr - mean_x
+    ss_x = float(np.dot(dx, dx))
+    return target_arr, mean_x, dx, ss_x
+
+
+def _check_grid_tolerance(diff: np.ndarray, rmode: str) -> tuple[bool, float]:
+    """Return (matches, max_abs_error) for scaled residuals under nearest or floor."""
+    if rmode == "nearest":
+        max_err = float(np.abs(diff).max())
+        return max_err <= (0.5 + 1e-6), max_err
+    ok = bool(np.all((diff >= -1e-6) & (diff < 1.0 + 1e-6)))
+    max_err = float(np.abs(diff).max()) if ok else float("inf")
+    return ok, max_err
+
+
+def _refine_minimax_affine(
+    win: np.ndarray,
+    target_arr: np.ndarray,
+    scale: float,
+    rmode: str,
 ) -> tuple[bool, float, float, float]:
-    """Fit x ≈ a*s + b via OLS and check exact scaled-grid tolerance."""
-    n = len(scaled_target)
-    mean_s = sum(window) / n
-    mean_x = sum(scaled_target) / (n * scale)
-    var_s = sum((s - mean_s) ** 2 for s in window)
-    if var_s <= 1e-18:
+    """Solve 2-variable L-infinity minimax fit when OLS is near-feasible."""
+    from scipy.optimize import linprog
+
+    n = win.shape[0]
+    centers = target_arr if rmode == "nearest" else (target_arr + 0.5)
+    a_ub = np.zeros((2 * n, 3), dtype=np.float64)
+    a_ub[:n, 0] = scale * win
+    a_ub[:n, 1] = scale
+    a_ub[:n, 2] = -1.0
+    a_ub[n:, 0] = -scale * win
+    a_ub[n:, 1] = -scale
+    a_ub[n:, 2] = -1.0
+    b_ub = np.concatenate([centers, -centers])
+    res = linprog(
+        [0.0, 0.0, 1.0],
+        A_ub=a_ub,
+        b_ub=b_ub,
+        bounds=[(None, None), (None, None), (0.0, None)],
+        method="highs",
+    )
+    if not res.success or res.x is None:
         return False, 0.0, 0.0, float("inf")
-    cov = sum((window[i] - mean_s) * (scaled_target[i] / scale - mean_x) for i in range(n))
-    slope = cov / var_s
+    slope = float(res.x[0])
+    intercept = float(res.x[1])
     if abs(slope) <= 1e-12:
         return False, 0.0, 0.0, float("inf")
-    intercept = mean_x - slope * mean_s
+    diff = scale * (slope * win + intercept) - target_arr
+    ok, max_err = _check_grid_tolerance(diff, rmode)
+    return ok, slope, intercept, max_err
 
-    max_err = 0.0
-    for i in range(n):
-        pred_scaled = scale * (slope * window[i] + intercept)
-        diff = pred_scaled - scaled_target[i]
-        if rounding_mode == "nearest":
-            err = abs(diff)
-            if err > 0.5 + 1e-6:
-                return False, slope, intercept, err
-            if err > max_err:
-                max_err = err
-        else:
-            if diff < -1e-6 or diff >= 1.0 + 1e-6:
-                return False, slope, intercept, abs(diff)
-            if abs(diff) > max_err:
-                max_err = abs(diff)
-    return True, slope, intercept, max_err
+
+def _find_window_matches_vectorized(
+    stream: np.ndarray,
+    target_arr: np.ndarray,
+    mean_x: float,
+    dx: np.ndarray,
+    ss_x: float,
+    scale: float,
+    *,
+    family: str,
+    distribution: str,
+    seed: int,
+    ordering_name: str,
+    max_offset: int,
+    max_matches: int,
+) -> list[PrngMatch]:
+    """Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check."""
+    n = target_arr.shape[0]
+    windows = np.lib.stride_tricks.sliding_window_view(stream[: max_offset + n], n)
+    if ordering_name == "sorted":
+        windows = np.sort(windows, axis=1)
+
+    mean_s = windows.mean(axis=1)
+    ds = windows - mean_s[:, None]
+    var_s = np.einsum("ij,ij->i", ds, ds)
+    cov = ds @ dx
+
+    valid_var = var_s > 1e-18
+    slopes = np.zeros_like(cov)
+    np.divide(cov, var_s, out=slopes, where=valid_var)
+
+    denom_r = np.sqrt(var_s * ss_x)
+    r_vals = np.zeros_like(cov)
+    np.divide(cov, denom_r, out=r_vals, where=valid_var & (denom_r > 0.0))
+
+    cand_mask = valid_var & (np.abs(slopes) > 1e-12) & (np.abs(r_vals) > 0.999)
+    cand_indices = np.flatnonzero(cand_mask)
+    if cand_indices.size == 0:
+        return []
+
+    cand_slopes = slopes[cand_indices]
+    cand_intercepts = mean_x - cand_slopes * mean_s[cand_indices]
+    cand_wins = windows[cand_indices]
+    pred_scaled = scale * (cand_slopes[:, None] * cand_wins + cand_intercepts[:, None])
+    diff = pred_scaled - target_arr[None, :]
+    ols_refine_bound = 0.5 * math.sqrt(n) + 1.0
+
+    found: list[PrngMatch] = []
+    for idx_pos, offset_np in enumerate(cand_indices):
+        offset = int(offset_np)
+        w_diff = diff[idx_pos]
+        ols_max_abs = float(np.abs(w_diff).max())
+
+        for rmode in ("nearest", "floor"):
+            slope = float(cand_slopes[idx_pos])
+            intercept = float(cand_intercepts[idx_pos])
+            ok, max_err = _check_grid_tolerance(w_diff, rmode)
+            if not ok and ols_max_abs <= ols_refine_bound:
+                ok, slope, intercept, max_err = _refine_minimax_affine(
+                    cand_wins[idx_pos], target_arr, scale, rmode
+                )
+            if ok:
+                stream_hash = sha256_bytes(
+                    ",".join(f"{x:.17g}" for x in stream[: offset + n].tolist()).encode("utf-8")
+                )
+                found.append(
+                    PrngMatch(
+                        family=family,
+                        distribution=distribution,
+                        seed=seed,
+                        offset=offset,
+                        slope=slope,
+                        intercept=intercept,
+                        max_grid_error=max_err,
+                        rounding_mode=rmode,
+                        ordering=ordering_name,
+                        stream_sha256=stream_hash,
+                    )
+                )
+                if len(found) >= max_matches:
+                    return found
+                break
+    return found
 
 
 def _compute_log10_fp(
@@ -153,49 +261,36 @@ def detect_prng_in_series(
     seed_list = seeds if seeds is not None else default_seed_bank(compact=True)
     n = len(scaled)
     eff_len = max(stream_length, n)
-    orderings: list[tuple[str, list[int]]] = [("ordered", scaled)]
+    max_offset = min(eff_len - n, 64)
+    scale_f = float(scale)
+
+    prepared_orderings: list[tuple[str, np.ndarray, float, np.ndarray, float]] = [
+        ("ordered", *_prepare_ordering_target(scaled, scale_f)),
+    ]
     if check_sorted:
-        orderings.append(("sorted", sorted(scaled)))
+        prepared_orderings.append(("sorted", *_prepare_ordering_target(sorted(scaled), scale_f)))
 
     matches: list[PrngMatch] = []
     for family in families:
         for dist in distributions:
             for seed in seed_list:
                 stream = _generate_stream(family, dist, seed, eff_len)
-                max_offset = min(eff_len - n, 64)
-                for ordering_name, target_vec in orderings:
-                    for offset in range(max_offset + 1):
-                        win = stream[offset : offset + n]
-                        if ordering_name == "sorted":
-                            win = sorted(win)
-                        for rmode in ("nearest", "floor"):
-                            ok, slope, intercept, max_err = _fit_and_check_window(
-                                target_vec, float(scale), win, rmode
-                            )
-                            if ok:
-                                stream_hash = sha256_bytes(
-                                    ",".join(f"{x:.17g}" for x in stream[: offset + n]).encode(
-                                        "utf-8"
-                                    )
-                                )
-                                matches.append(
-                                    PrngMatch(
-                                        family=family,
-                                        distribution=dist,
-                                        seed=seed,
-                                        offset=offset,
-                                        slope=slope,
-                                        intercept=intercept,
-                                        max_grid_error=max_err,
-                                        rounding_mode=rmode,
-                                        ordering=ordering_name,
-                                        stream_sha256=stream_hash,
-                                    )
-                                )
-                                if len(matches) >= 2:
-                                    break
-                        if len(matches) >= 2:
-                            break
+                for ordering_name, target_arr, mean_x, dx, ss_x in prepared_orderings:
+                    hits = _find_window_matches_vectorized(
+                        stream,
+                        target_arr,
+                        mean_x,
+                        dx,
+                        ss_x,
+                        scale_f,
+                        family=family,
+                        distribution=dist,
+                        seed=seed,
+                        ordering_name=ordering_name,
+                        max_offset=max_offset,
+                        max_matches=2 - len(matches),
+                    )
+                    matches.extend(hits)
                     if len(matches) >= 2:
                         break
                 if len(matches) >= 2:

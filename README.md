@@ -25,6 +25,9 @@ PYTHONPATH=src python -m litmus.cli thread-approve findings/<finding_id> --revie
 
 # Check Crossref (Retraction Watch `updated-by`) + OpenAlex ($0 singleton) retraction status
 PYTHONPATH=src python -m litmus.cli check-doi 10.1016/s0140-6736(97)11096-0
+
+# Sweep recent open-access Europe PMC papers and emit verified evidence packs + PNG cards
+PYTHONPATH=src python -m litmus.cli sweep --limit 10 --render-card
 ```
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
@@ -57,6 +60,8 @@ litmus/
 │       ├── parse.py          <- Exact-Decimal parser (trailing-zero precision) & CSV/TSV/XLSX loader
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
 │       ├── ingest.py         <- SHA-256 cache + Europe PMC, Crossref (`updated-by`), OpenAlex ($0)
+│       ├── jats.py           <- Namespace-safe JATS XML table, citation, and stat-claim extractor
+│       ├── sweep.py          <- End-to-end Europe PMC -> Crossref -> OpenAlex -> detector sweep engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports
 │       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib) with log10_fp <= -9 bound

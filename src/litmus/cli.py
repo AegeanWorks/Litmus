@@ -138,6 +138,36 @@ def _cmd_check_doi(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_sweep(args: argparse.Namespace) -> int:
+    import urllib.error
+
+    from litmus.sweep import run_sweep
+
+    try:
+        summary = run_sweep(
+            args.query,
+            limit=args.limit,
+            cache_dir=Path(args.cache_dir),
+            out_dir=Path(args.out),
+            contact_email=args.contact_email,
+            offline=args.offline,
+            render_card=args.render_card,
+        )
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+    except urllib.error.URLError as exc:
+        print(
+            f"Error: upstream API unavailable ({exc})\n"
+            "Why: Europe PMC / Crossref / OpenAlex returned a network or HTTP error after retries.\n"
+            "Fix: Retry shortly or pass --offline to audit previously cached papers.",
+            file=sys.stderr,
+        )
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build top-level argparse CLI."""
     parser = argparse.ArgumentParser(
@@ -177,6 +207,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_doi.add_argument("--offline", action="store_true", help="Read local cache only")
     p_doi.set_defaults(func=_cmd_check_doi)
+
+    p_sweep = sub.add_parser(
+        "sweep", help="Sweep open-access Europe PMC papers and emit verified evidence packs."
+    )
+    p_sweep.add_argument(
+        "--query",
+        default='(HAS_SUPPL:"Y" AND HAS_FT:"Y" AND SRC:PMC AND PUB_YEAR:[2025 TO 2026])',
+        help="Europe PMC search query",
+    )
+    p_sweep.add_argument("--limit", type=int, default=10, help="Max papers to audit")
+    p_sweep.add_argument("--cache-dir", default=".litmus_cache", help="Local SHA-256 cache dir")
+    p_sweep.add_argument("--out", default="findings", help="Output directory for evidence packs")
+    p_sweep.add_argument(
+        "--contact-email", default="research@aegeanworks.studio", help="Polite pool contact email"
+    )
+    p_sweep.add_argument("--offline", action="store_true", help="Read local cache only")
+    p_sweep.add_argument(
+        "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
+    )
+    p_sweep.set_defaults(func=_cmd_sweep)
 
     return parser
 

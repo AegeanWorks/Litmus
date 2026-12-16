@@ -5,4 +5,5 @@ if __name__ == "__main__":
     print("cli|verify|litmus.cli:main")
     print("cli|thread-approve|litmus.cli:main")
     print("cli|check-doi|litmus.cli:main")
+    print("cli|sweep|litmus.cli:main")
     print("cli|demo|demo.py --scripted")

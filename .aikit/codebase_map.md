@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `21`
-- **Total Classes**: `14`
-- **Total Top-Level Functions**: `61`
-- **Total Class Methods**: `23`
-- **Total Source Lines**: `2837`
+- **Total Python Modules**: `25`
+- **Total Classes**: `16`
+- **Total Top-Level Functions**: `94`
+- **Total Class Methods**: `31`
+- **Total Source Lines**: `4808`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`21` module(s))
+- **Indexed**: python (`25` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -33,7 +33,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `8` lines
+**Size**: `9` lines
 
 ---
 
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `193` lines
+**Size**: `243` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -55,6 +55,7 @@
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`
+- `def _cmd_sweep(args)`
 - `def build_parser()` - *Build top-level argparse CLI.*
 - `def main(argv)` - *CLI entrypoint.*
 
@@ -123,15 +124,18 @@
 ### [`src/litmus/detectors/prng.py`](src/litmus/detectors/prng.py)
 > *PRNG / seed forensics detector for undisclosed synthetic data tables.*
 
-**Size**: `292` lines
+**Size**: `387` lines
 
 **Classes:**
 - `class PrngMatch` - *Internal representation of a matched PRNG stream window.*
 
 **Functions:**
 - `def default_seed_bank(compact)` - *Return deterministic ordered seed bank.*
-- `def _generate_stream(family, distribution, seed, length)`
-- `def _fit_and_check_window(scaled_target, scale, window, rounding_mode)` - *Fit x ≈ a*s + b via OLS and check exact scaled-grid tolerance.*
+- `def _generate_stream(family, distribution, seed, length)` - *Generate a deterministic float64 PRNG stream for the given family and seed.*
+- `def _prepare_ordering_target(target_vec, scale)` - *Precompute target array, mean, centered deviations, and sum of squares.*
+- `def _check_grid_tolerance(diff, rmode)` - *Return (matches, max_abs_error) for scaled residuals under nearest or floor.*
+- `def _refine_minimax_affine(win, target_arr, scale, rmode)` - *Solve 2-variable L-infinity minimax fit when OLS is near-feasible.*
+- `def _find_window_matches_vectorized(stream, target_arr, mean_x, dx, ss_x, scale, *, family, distribution, seed, ordering_name, max_offset, max_matches)` - *Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check.*
 - `def _compute_log10_fp(n, k_cells, *, ordering, s_eff_floor)`
 - `def detect_prng_in_series(values, *, seeds, stream_length, families, distributions, check_sorted, location, table_caption, surrounding_text, paper_text)` - *Audit a numeric series for exact affine+rounded match to a seeded PRNG stream.*
 - `def detect_prng_in_table(table, *, paper_text, seeds, stream_length)` - *Scan all numeric columns of a PaperTable for undisclosed PRNG streams.*
@@ -152,7 +156,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `192` lines
+**Size**: `456` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -165,7 +169,7 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `198` lines
+**Size**: `215` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -178,7 +182,7 @@
   - Method `.fetch_json(url, *, timeout)` - *Fetch and decode JSON, returning (parsed_dict, sha256).*
 
 **Functions:**
-- `def default_http_fetch(url, headers, timeout)` - *Fetch URL with stdlib urllib, explicit timeout, and gzip support.*
+- `def default_http_fetch(url, headers, timeout, *, max_retries)` - *Fetch URL with stdlib urllib, explicit timeout, gzip support, and 429/5xx backoff.*
 - `def extract_crossref_retractions(crossref_payload)` - *Extract retraction notices from Crossref `updated-by` (Retraction Watch) and `update-to`.*
 - `def fetch_crossref_work(cache, doi)` - *Fetch Crossref metadata for a DOI (polite pool via mailto).*
 - `def fetch_openalex_work(cache, doi)` - *Fetch OpenAlex singleton work by DOI ($0 keyless endpoint).*
@@ -199,6 +203,32 @@
 - `def canonical_json_dumps(payload)` - *Serialize payload into deterministic sorted-key canonical JSON.*
 - `def write_atomic(path, data)` - *Write bytes durably via temp file + fsync + os.replace with retries.*
 - `def write_atomic_text(path, text)` - *Write UTF-8 text atomically.*
+
+---
+
+### [`src/litmus/jats.py`](src/litmus/jats.py)
+> *JATS full-text XML parser for tables, bibliography citations, stat claims, and suppl links.*
+
+**Size**: `529` lines
+
+**Functions:**
+- `def _local_name(tag)`
+- `def _parse_xml_root(xml_bytes)`
+- `def _iter_local(root, name)`
+- `def _text_content(elem)`
+- `def _normalize_num(raw)`
+- `def _normalize_p_op(op)`
+- `def _extract_row_cells(tr)` - *Extract cell text from a <tr>, expanding positive colspan, and note if all cells are <th>.*
+- `def _extract_single_table(table_el, *, table_id, source_file, source_sha256, caption, surrounding_text)`
+- `def extract_jats_tables(xml_bytes, source_file, source_sha256)` - *Extract structured PaperTable records from JATS <table-wrap> elements.*
+- `def _extract_ref_doi(ref_el)`
+- `def _extract_ref_authors(ref_el)`
+- `def extract_jats_citations(xml_bytes)` - *Extract bibliography entries from JATS <ref-list><ref> elements.*
+- `def _walk_plain_text(elem, parts)`
+- `def extract_jats_plain_text(xml_text)` - *Convert JATS XML (or fragment/plain text) to clean block-separated plain text.*
+- `def _snippet_around(text, start, end, radius)`
+- `def extract_jats_stat_claims(xml_text)` - *Extract APA-style test statistics and mean ± SD (n = N) triples from JATS text.*
+- `def extract_suppl_hrefs(xml_bytes)` - *Extract xlink:href targets from supplementary-material and media tags.*
 
 ---
 
@@ -242,6 +272,25 @@
 **Functions:**
 - `def _load_font(size, mono)`
 - `def render_evidence_card(pack_dir, *, output_path)` - *Render a crisp 1200x675 PNG evidence card from a pack's verdict.json.*
+
+---
+
+### [`src/litmus/sweep.py`](src/litmus/sweep.py)
+> *End-to-end Europe PMC open-access forensic sweep engine.*
+
+**Size**: `430` lines
+
+**Functions:**
+- `def _extract_journal_and_year(record)`
+- `def _extract_authors(record)`
+- `def _close_http_error(exc)`
+- `def _check_retraction_gate(doi, cache, warnings)`
+- `def _fetch_epmc_fulltext(pmcid, cache, warnings)`
+- `def _fetch_suppl_tables(pmcid, cache, warnings)`
+- `def _audit_citations(citations, cache, max_citations)`
+- `def _audit_stat_claims(stat_claims)`
+- `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
+- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review)` - *Search Europe PMC and run full forensic audits across matching open-access papers.*
 
 ---
 
@@ -302,5 +351,39 @@
   - Method `.test_evidence_pack_reproduce_card_and_xthread_workflow()`
   - Method `.test_tone_linter_blocks_accusations_and_author_names()`
   - Method `.test_cli_audit_table_and_verify_end_to_end()`
+
+---
+
+### [`tests/test_prng_fast.py`](tests/test_prng_fast.py)
+> *Fast unit tests for vectorized PRNG detection and full offline reproduce.py verification.*
+
+**Size**: `197` lines
+
+**Classes:**
+- `class TestVectorizedPrngAndVerifier`
+  - Method `.test_vectorized_prng_detects_all_families_with_offset_and_affine()`
+  - Method `.test_vectorized_prng_respects_context_guard()`
+  - Method `.test_reproduce_verifies_all_detector_packs()`
+  - Method `.test_reproduce_rejects_false_prng_claim()`
+
+**Functions:**
+- `def _to_parsed_series(values, *, decimals)`
+
+---
+
+### [`tests/test_sweep.py`](tests/test_sweep.py)
+> *Offline unit and end-to-end tests for JATS parsing and the EPMC sweep engine.*
+
+**Size**: `388` lines
+
+**Classes:**
+- `class TestJatsAndSweep`
+  - Method `.test_jats_extractors_namespace_safe()`
+  - Method `.test_run_sweep_end_to_end_offline()`
+  - Method `.test_corrupt_or_404_suppl_zip_gracefully_handled()`
+  - Method `.test_include_review_and_max_citations()`
+
+**Functions:**
+- `def _make_prng_zip_bytes()`
 
 ---
