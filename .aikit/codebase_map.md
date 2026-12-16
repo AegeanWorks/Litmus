@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `25`
-- **Total Classes**: `16`
-- **Total Top-Level Functions**: `108`
-- **Total Class Methods**: `37`
-- **Total Source Lines**: `5477`
+- **Total Python Modules**: `27`
+- **Total Classes**: `19`
+- **Total Top-Level Functions**: `110`
+- **Total Class Methods**: `46`
+- **Total Source Lines**: `6092`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`25` module(s))
+- **Indexed**: python (`27` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -82,12 +82,13 @@
 ### [`src/litmus/detectors/citations.py`](src/litmus/detectors/citations.py)
 > *Citation integrity detector for retracted ('zombie') and unverifiable ('ghost') citations.*
 
-**Size**: `125` lines
+**Size**: `210` lines
 
 **Functions:**
 - `def normalize_title(title)` - *NFKD-normalize, strip accents/punctuation, and collapse whitespace.*
 - `def title_similarity(left, right)` - *Compute deterministic SequenceMatcher similarity on normalized titles.*
-- `def evaluate_citation(citation, *, crossref_payload, openalex_payload, location)` - *Evaluate one bibliography entry against cached Crossref/OpenAlex metadata.*
+- `def is_metascience_retraction_context(paper_title, paper_journal, paper_abstract)` - *Classify whether the citing paper itself is a metascience/retraction study.*
+- `def evaluate_citation(citation, *, crossref_payload, openalex_payload, location, paper_title, paper_journal, paper_abstract)` - *Evaluate one bibliography entry against cached Crossref/OpenAlex metadata.*
 
 ---
 
@@ -215,7 +216,7 @@
 ### [`src/litmus/jats.py`](src/litmus/jats.py)
 > *JATS full-text XML parser for tables, bibliography citations, stat claims, and suppl links.*
 
-**Size**: `583` lines
+**Size**: `645` lines
 
 **Functions:**
 - `def _local_name(tag)`
@@ -227,6 +228,7 @@
 - `def _extract_row_cells(tr)` - *Extract cell text from a <tr>, expanding positive colspan, and note if all cells are <th>.*
 - `def _extract_single_table(table_el, *, table_id, source_file, source_sha256, caption, surrounding_text)`
 - `def extract_jats_tables(xml_bytes, source_file, source_sha256)` - *Extract structured PaperTable records from JATS <table-wrap> elements.*
+- `def extract_table_grim_triples(table)` - *Extract explicit mean ± SD (or mean (SD)) triples from columns headed by an integer n.*
 - `def _extract_ref_doi(ref_el)`
 - `def _extract_ref_authors(ref_el)`
 - `def extract_jats_citations(xml_bytes)` - *Extract bibliography entries from JATS <ref-list><ref> elements.*
@@ -286,7 +288,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `587` lines
+**Size**: `616` lines
 
 **Functions:**
 - `def _extract_journal_and_year(record)`
@@ -296,7 +298,7 @@
 - `def _fetch_fulltext_with_fallback(pmcid, *, in_epmc, cache, warnings)`
 - `def _already_retracted_result(*, doi, pmcid, title, retraction_notices, warnings)`
 - `def _fetch_suppl_tables(pmcid, cache, warnings)`
-- `def _audit_citations(citations, cache, max_citations)`
+- `def _audit_citations(citations, cache, max_citations, *, paper_title, paper_journal, paper_abstract)`
 - `def _audit_stat_claims(stat_claims)`
 - `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
 - `def _looks_like_epmc_query(query)`
@@ -322,6 +324,20 @@
 
 ---
 
+### [`tests/test_citation_guard.py`](tests/test_citation_guard.py)
+> *Guard tests for the citation detector's retraction-in-metascience-context cap.*
+
+**Size**: `124` lines
+
+**Classes:**
+- `class TestCitationGuard`
+  - Method `.test_retracted_citation_in_research_integrity_paper_is_capped()`
+  - Method `.test_retracted_citation_in_normal_clinical_paper_stays_verified()`
+  - Method `.test_openalex_retraction_also_capped_in_meta_context()`
+  - Method `.test_metascience_context_helper_is_pure_and_word_bounded()`
+
+---
+
 ### [`tests/test_detectors.py`](tests/test_detectors.py)
 > *Unit tests for deterministic forensic detectors (GRIM, GRIMMER, PRNG, duplicates, statcheck).*
 
@@ -335,6 +351,22 @@
   - Method `.test_prng_detects_undisclosed_seed_42_and_skips_disclosed()`
   - Method `.test_duplicate_block_offset_and_trivial_exclusion()`
   - Method `.test_statcheck_impossible_and_gross_mismatch()`
+
+---
+
+### [`tests/test_jats_tables_grim.py`](tests/test_jats_tables_grim.py)
+> *Offline tests for JATS table-cell GRIM/GRIMMER extraction and audit integration.*
+
+**Size**: `315` lines
+
+**Classes:**
+- `class TestJatsTableGrimExtraction`
+  - Method `.test_extracts_mean_sd_triples_from_explicit_n_headers()`
+  - Method `.test_no_triples_without_explicit_integer_n()`
+  - Method `.test_grim_and_grimmer_gate_for_reported_cell_values()`
+- `class TestAuditTableGrimAndMetascienceCap`
+  - Method `.test_audit_detects_table_grim_grimmer_as_verified_anomaly()`
+  - Method `.test_audit_caps_retracted_citation_in_metascience_paper()`
 
 ---
 

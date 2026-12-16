@@ -38,6 +38,7 @@ from litmus.jats import (
     extract_jats_plain_text,
     extract_jats_stat_claims,
     extract_jats_tables,
+    extract_table_grim_triples,
 )
 from litmus.models import CitationRecord, ConfidenceTier, Finding, PaperDocument, PaperTable
 from litmus.render import render_evidence_card
@@ -209,6 +210,10 @@ def _audit_citations(
     citations: tuple[CitationRecord, ...],
     cache: ContentCache,
     max_citations: int,
+    *,
+    paper_title: str = "",
+    paper_journal: str = "",
+    paper_abstract: str = "",
 ) -> list[Finding]:
     findings: list[Finding] = []
     checked = 0
@@ -237,6 +242,9 @@ def _audit_citations(
             crossref_payload=cr_payload,
             openalex_payload=oa_payload,
             location=f"Ref {idx}",
+            paper_title=paper_title,
+            paper_journal=paper_journal,
+            paper_abstract=paper_abstract,
         )
         if hit is not None:
             findings.append(hit)
@@ -373,8 +381,29 @@ def audit_paper_from_epmc_record(
         findings.extend(detect_prng_in_table(table, paper_text=paper_text))
     if all_tables:
         findings.extend(detect_duplicate_blocks(all_tables))
+    for table in jats_tables:
+        for triple in extract_table_grim_triples(table):
+            n_val = int(triple["n"])
+            loc = str(triple["location"])
+            mean_raw = str(triple["mean"])
+            sd_raw = str(triple["sd"])
+            grim_hit = check_grim(mean_raw, n_val, location=loc, n_explicit=True)
+            if grim_hit is not None:
+                findings.append(grim_hit)
+            grimmer_hit = check_grimmer(mean_raw, sd_raw, n_val, location=loc, n_explicit=True)
+            if grimmer_hit is not None:
+                findings.append(grimmer_hit)
     findings.extend(_audit_stat_claims(stat_claims))
-    findings.extend(_audit_citations(citations, cache, max_citations))
+    findings.extend(
+        _audit_citations(
+            citations,
+            cache,
+            max_citations,
+            paper_title=title,
+            paper_journal=journal,
+            paper_abstract=abstract,
+        )
+    )
 
     paper_doc = PaperDocument(
         doi=doi or pmcid or "unknown",

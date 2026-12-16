@@ -87,6 +87,20 @@ _MEAN_LABELED_SD_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Table-cell patterns for GRIM/GRIMMER triple extraction (n comes from the column header).
+_DEC = r"[+\-\u2212]?(?:\d+\.\d+|\.\d+)"
+_HEADER_N_RE = re.compile(rf"(?<![A-Za-z0-9_])[nN]{_HS}={_HS}(?P<n>\d{{1,9}})(?![\d.,]*\d)")
+_MEAN_SD_CELL_RE = re.compile(
+    rf"(?<![\d.])(?P<mean>{_DEC})(?!{_HS}%){_HS}(?:±|\+/-|\+-){_HS}(?P<sd>{_DEC})(?!{_HS}%)"
+)
+_MEAN_PAREN_SD_CELL_RE = re.compile(
+    rf"(?<![\d.])(?P<mean>{_DEC})(?!{_HS}%){_HS}\({_HS}(?P<sd>{_DEC}){_HS}\)(?!{_HS}%)"
+)
+_RANGE_DASH = r"[-\u2013\u2014\u2212]"
+_RANGE_CELL_RE = re.compile(
+    "(?<![\\d.])" + _NUM + _HS + _RANGE_DASH + _HS + _NUM + "(?![\\d.])"
+)
+
 
 def _local_name(tag: Any) -> str:
     if not isinstance(tag, str):
@@ -272,6 +286,54 @@ def extract_jats_tables(
                 tables.append(parsed)
 
     return tuple(tables)
+
+
+def extract_table_grim_triples(table: PaperTable) -> list[dict[str, Any]]:
+    """Extract explicit mean ± SD (or mean (SD)) triples from columns headed by an integer n.
+
+    Only columns whose header states an explicit integer sample size (e.g.
+    "Control (n = 30)", "Group A (n=24)", "Treated, N=18") are audited; n is
+    never guessed. Percentage rows/headers (containing "%") and numeric range
+    cells (e.g. "3.40-5.60", confidence intervals) are skipped so false
+    positives are avoided.
+    """
+    triples: list[dict[str, Any]] = []
+    for col_idx, col_name in enumerate(table.headers):
+        if "%" in col_name:
+            continue
+        n_match = _HEADER_N_RE.search(col_name)
+        if n_match is None:
+            continue
+        n_val = int(n_match.group("n"))
+        if n_val <= 0:
+            continue
+        for row_idx, row in enumerate(table.rows):
+            if col_idx >= len(row):
+                continue
+            cell = row[col_idx]
+            if "%" in cell or _RANGE_CELL_RE.search(cell):
+                continue
+            matches: list[tuple[int, int, str, str]] = []
+            for pattern in (_MEAN_SD_CELL_RE, _MEAN_PAREN_SD_CELL_RE):
+                for match in pattern.finditer(cell):
+                    matches.append(
+                        (match.start(), match.end(), match.group("mean"), match.group("sd"))
+                    )
+            matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+            taken: list[tuple[int, int]] = []
+            for start, end, mean_raw, sd_raw in matches:
+                if any(start < t_end and t_start < end for t_start, t_end in taken):
+                    continue
+                taken.append((start, end))
+                triples.append(
+                    {
+                        "mean": _normalize_num(mean_raw),
+                        "sd": _normalize_num(sd_raw),
+                        "n": n_val,
+                        "location": f"{table.table_id}:{col_name}:row{row_idx + 1}",
+                    }
+                )
+    return triples
 
 
 def _extract_ref_doi(ref_el: ET.Element) -> str:
