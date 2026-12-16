@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797434805.2715,
-    "completed_head": "e09bc727dc00c6913cafe23d12df6e084b000dc1",
-    "completed_tree": "2d6bd776aeeb084b80b8e7ecd87da58683ca8dfd",
+    "completed_at": 1797435211.51301,
+    "completed_head": "896930a194a236573947c67d1211e2f26cae1984",
+    "completed_tree": "dcc68f587ab119969071f085bd5a4e7996b02d68",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797441951.96337,
+    "lease_until": 1797442393.00275,
     "owner": "antigravity:a7dc0ac2",
     "started_by": "antigravity:a7dc0ac2",
     "status": "completed",
-    "task_id": "T02-litmus-v2-sweep",
-    "updated_at": 1797434751.96337,
+    "task_id": "T03-litmus-multi-source",
+    "updated_at": 1797435193.00275,
     "workspaces": [
       {
         "name": "litmus",
@@ -137,6 +137,65 @@
       "task_id": "T02-litmus-v2-sweep",
       "timestamp": 1797434805.2715,
       "timestamp_str": "2026-12-16 18:26:45"
+    },
+    {
+      "agent": "antigravity:a7dc0ac2",
+      "description": "[1/2] Add NCBI PMC E-utilities (esearch+efetch JATS XML) and OpenAlex OA discovery + auto fallback to ingest.py, sweep.py, and cli.py (--source auto|ncbi|openalex|epmc) via Hydrogen; [2/2] Pass aikit check litmus, deliver T03, and run a live 2025-2026 OA sweep",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Fast, reliable zero-key live sweeps across open-access peer-reviewed literature with full JATS XML tables, stats, citations, and supplementary data",
+        "mitigation": "Normalize all discovery records into a single canonical dict shape, URL-hashed SHA-256 caching, and offline fixture unit tests",
+        "risks": "contract: NCBI/OpenAlex response field differences; dependency: none; concurrency: none; state: cache key collisions across sources",
+        "why": "Make live peer-reviewed paper sweeps resilient to Europe PMC timeouts/503s by adding NCBI PMC E-utilities and OpenAlex OA discovery with automatic fallback"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e09a1ca0ce19d4e9e9c648631e5baacb6af6d5819cd2fb7e2da16ad0c53efa36",
+      "status": "in_progress",
+      "task_id": "T03-litmus-multi-source",
+      "timestamp": 1797434954.49488,
+      "timestamp_str": "2026-12-16 18:29:14",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:a7dc0ac2",
+      "checklists": "passed",
+      "description": "[2/2] Added NCBI PMC E-utilities and OpenAlex OA discovery with auto fallback; 6/6 AIKit gates passed (30/30 tests in 6.0s)",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T03-litmus-multi-source",
+      "timestamp": 1797435193.00275,
+      "timestamp_str": "2026-12-16 18:33:13",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:a7dc0ac2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T03-litmus-multi-source' completed successfully.",
+      "head": "896930a194a236573947c67d1211e2f26cae1984",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T03-litmus-multi-source",
+      "timestamp": 1797435211.51301,
+      "timestamp_str": "2026-12-16 18:33:31"
     }
   ],
   "version": 1
