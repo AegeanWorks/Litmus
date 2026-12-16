@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797435211.51301,
-    "completed_head": "896930a194a236573947c67d1211e2f26cae1984",
-    "completed_tree": "dcc68f587ab119969071f085bd5a4e7996b02d68",
+    "completed_at": 1797450054.76525,
+    "completed_head": "19e2343781b36bb3aacebe3efb254f2dc7c4ced4",
+    "completed_tree": "94694e06f05eaf506344a6062fdad703ddcad630",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797442393.00275,
+    "lease_until": 1797457242.7034,
     "owner": "antigravity:a7dc0ac2",
     "started_by": "antigravity:a7dc0ac2",
     "status": "completed",
-    "task_id": "T03-litmus-multi-source",
-    "updated_at": 1797435193.00275,
+    "task_id": "T04-litmus-v4-precision",
+    "updated_at": 1797450042.7034,
     "workspaces": [
       {
         "name": "litmus",
@@ -196,6 +196,65 @@
       "task_id": "T03-litmus-multi-source",
       "timestamp": 1797435211.51301,
       "timestamp_str": "2026-12-16 18:33:31"
+    },
+    {
+      "agent": "antigravity:a7dc0ac2",
+      "description": "[1/2] Add metascience/retraction-study guard to citations.py and JATS table-cell mean±SD (n) GRIM/GRIMMER extraction to jats.py/sweep.py via free-model delegates (nvidia/z-ai/glm-5.3-flash); [2/2] Verify tests, pass aikit check litmus, deliver T04, and run targeted live sweep",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Higher precision (zero meta-study false positives) and higher recall on real JATS statistical tables",
+        "mitigation": "Keep evaluate_citation kwargs optional with defaults, assign disjoint files per delegate, and verify with full unit suite and aikit check litmus",
+        "risks": "contract: optional kwargs added to evaluate_citation; dependency: none; concurrency: disjoint file ownership between two free-model delegates; state: none",
+        "why": "Prevent false-positive retracted-citation flags on research-integrity papers and extract GRIM/GRIMMER triples directly from JATS tables where most clinical/experimental means live"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5424898a25c88301cab942bdd1a0de2469e262e385b6f9d2a7b1045d4bb78e6c",
+      "status": "in_progress",
+      "task_id": "T04-litmus-v4-precision",
+      "timestamp": 1797437032.30761,
+      "timestamp_str": "2026-12-16 19:03:52",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:a7dc0ac2",
+      "checklists": "passed",
+      "description": "[2/2] Added metascience citation guard and JATS table-cell GRIM/GRIMMER extraction; 6/6 AIKit gates passed (39/39 tests in 5.6s)",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T04-litmus-v4-precision",
+      "timestamp": 1797450042.7034,
+      "timestamp_str": "2026-12-16 22:40:42",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:a7dc0ac2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T04-litmus-v4-precision' completed successfully.",
+      "head": "19e2343781b36bb3aacebe3efb254f2dc7c4ced4",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T04-litmus-v4-precision",
+      "timestamp": 1797450054.76525,
+      "timestamp_str": "2026-12-16 22:40:54"
     }
   ],
   "version": 1
