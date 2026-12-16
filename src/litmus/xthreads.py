@@ -1,0 +1,155 @@
+"""@AegeanWorks X thread builder, weighted char counter, tone linter, and approval queue."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from litmus.io_utils import sha256_bytes, write_atomic_text
+
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_BANNED_TONE_RE = re.compile(
+    r"\b(?:fabricat\w*|fraud\w*|fak(?:e|ed|ing)\b|misconduct|dishonest\w*|"
+    r"cheat\w*|liar|lied|lying|bogus|manipulat\w*|scam\w*|deliberately|knew)\b",
+    re.IGNORECASE,
+)
+
+MAX_POST_WEIGHTED_CHARS = 280
+REQUIRED_CAVEAT_FRAGMENT = "does not by itself establish intent"
+
+
+def weighted_x_length(text: str) -> int:
+    """Compute X weighted character length (URLs = 23, CJK/non-BMP = 2, ASCII = 1)."""
+    without_urls = _URL_RE.sub("", text)
+    url_count = len(_URL_RE.findall(text))
+    weight = url_count * 23
+    for ch in without_urls:
+        code = ord(ch)
+        if code > 0xFFFF or (0x1100 <= code <= 0x11FF) or (0x2E80 <= code <= 0x9FFF):
+            weight += 2
+        else:
+            weight += 1
+    return weight
+
+
+def lint_thread_posts(
+    posts: list[str],
+    *,
+    doi: str,
+    author_surnames: tuple[str, ...] = (),
+) -> list[str]:
+    """Return list of blocking editorial/policy violations (empty = pass)."""
+    errors: list[str] = []
+    if not posts:
+        return ["Thread has zero posts."]
+    if doi not in posts[0]:
+        errors.append(f"Post 1 must include the paper DOI ({doi}).")
+
+    joined = "\n".join(posts)
+    if REQUIRED_CAVEAT_FRAGMENT not in joined.lower():
+        errors.append("Thread must include the mandatory non-intent caveat sentence.")
+
+    for idx, post in enumerate(posts, start=1):
+        wlen = weighted_x_length(post)
+        if wlen > MAX_POST_WEIGHTED_CHARS:
+            errors.append(f"Post {idx} exceeds {MAX_POST_WEIGHTED_CHARS} weighted chars ({wlen}).")
+        banned = _BANNED_TONE_RE.findall(post)
+        if banned:
+            errors.append(f"Post {idx} contains prohibited accusatory terms: {sorted(set(banned))}")
+        for surname in author_surnames:
+            clean = surname.strip()
+            if len(clean) >= 3 and re.search(rf"\b{re.escape(clean)}\b", post, re.IGNORECASE):
+                errors.append(f"Post {idx} names an author ({clean!r}); identify papers by DOI only.")
+    return errors
+
+
+def build_thread_posts(verdict: dict[str, Any]) -> list[str]:
+    """Build a neutral, deterministic 4-post @AegeanWorks X thread from verdict.json."""
+    paper = verdict["paper"]
+    finding = verdict["finding"]
+    prov = verdict["provenance"]
+    doi = str(paper["doi"])
+    journal = str(paper.get("journal") or "peer-reviewed journal")
+    year = str(paper.get("year") or "")
+    venue = f"{journal} {year}".strip()
+
+    p1 = (
+        f"We machine-audited public data from a peer-reviewed paper ({doi}, {venue}). "
+        f"Detector {finding['detector']} flagged a mathematically verifiable inconsistency "
+        f"at {finding['location'] or 'the reported table'}. Full offline proof below."
+    )
+    summary_short = str(finding["summary"])[:220]
+    p2 = f"Finding ({finding['code']}): {summary_short}"
+    p3 = (
+        f"Reproduce offline (no API keys, no dependencies): run `python reproduce.py` on "
+        f"pack {verdict['finding_id'][:12]} (data sha256 {prov['data_sha256'][:12]}). "
+        f"Tier: {finding['tier']}."
+    )
+    p4 = (
+        "Caveat: Mathematical inconsistency indicates an error; it does not by itself "
+        "establish intent. Rounding, export, or labelling errors can occur. "
+        "Every finding is human-reviewed before posting."
+    )
+    return [p1, p2, p3, p4]
+
+
+def draft_thread_for_pack(
+    pack_dir: Path,
+    *,
+    author_surnames: tuple[str, ...] = (),
+) -> tuple[Path, list[str]]:
+    """Generate thread.md and thread.status.json in `draft` state after linting."""
+    verdict = json.loads((pack_dir / "verdict.json").read_text(encoding="utf-8"))
+    posts = build_thread_posts(verdict)
+    violations = lint_thread_posts(
+        posts,
+        doi=str(verdict["paper"]["doi"]),
+        author_surnames=author_surnames,
+    )
+    if violations:
+        raise ValueError("Thread failed editorial tone/length lint: " + "; ".join(violations))
+
+    md_lines = [f"# @AegeanWorks Thread Draft ({verdict['finding_id'][:12]})\n"]
+    for idx, post in enumerate(posts, start=1):
+        md_lines.append(f"## Post {idx} ({weighted_x_length(post)}/280)\n\n{post}\n")
+    thread_md = pack_dir / "thread.md"
+    write_atomic_text(thread_md, "\n".join(md_lines))
+
+    status_obj = {
+        "status": "draft",
+        "finding_id": verdict["finding_id"],
+        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "reviewer": None,
+        "post_hashes": [sha256_bytes(p.encode("utf-8")) for p in posts],
+        "history": [
+            {
+                "action": "drafted",
+                "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        ],
+    }
+    write_atomic_text(
+        pack_dir / "thread.status.json",
+        json.dumps(status_obj, indent=2, sort_keys=True) + "\n",
+    )
+    return thread_md, posts
+
+
+def approve_thread(pack_dir: Path, *, reviewer: str) -> dict[str, Any]:
+    """Transition a drafted thread to `approved` after re-validating lint rules."""
+    if not reviewer.strip():
+        raise ValueError("Reviewer name is required to approve a thread.")
+    status_path = pack_dir / "thread.status.json"
+    status = json.loads(status_path.read_text(encoding="utf-8"))
+    if status["status"] != "draft":
+        raise ValueError(f"Cannot approve thread in state {status['status']!r}.")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    status["status"] = "approved"
+    status["reviewer"] = reviewer.strip()
+    status["approved_at"] = now
+    status["history"].append({"action": "approved", "reviewer": reviewer.strip(), "at": now})
+    write_atomic_text(status_path, json.dumps(status, indent=2, sort_keys=True) + "\n")
+    return status

@@ -1,0 +1,193 @@
+"""Command-line interface for Litmus (lazy imports for fast --help)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from litmus import __version__
+
+
+def _configure_stdio() -> None:
+    try:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+
+
+def _cmd_audit_table(args: argparse.Namespace) -> int:
+    from litmus.detectors import detect_duplicate_blocks, detect_prng_in_table
+    from litmus.evidence import write_evidence_pack
+    from litmus.models import PaperDocument
+    from litmus.parse import load_tables_from_path
+    from litmus.render import render_evidence_card
+    from litmus.xthreads import draft_thread_for_pack
+
+    table_path = Path(args.path)
+    if not table_path.exists():
+        print(
+            f"Error: file not found: {table_path}\n"
+            "Why: audit-table requires an existing .csv, .tsv, or .xlsx file.\n"
+            "Fix: Pass a valid path to a supplementary table.",
+            file=sys.stderr,
+        )
+        return 2
+
+    tables = load_tables_from_path(table_path, caption=args.caption or "")
+    paper = PaperDocument(
+        doi=args.doi,
+        title=args.title,
+        journal=args.journal or "",
+        year=args.year,
+        tables=tables,
+    )
+    findings = []
+    for table in tables:
+        findings.extend(detect_prng_in_table(table))
+    findings.extend(detect_duplicate_blocks(tables))
+
+    out_root = Path(args.out)
+    packs: list[str] = []
+    for finding in findings:
+        pack_dir = write_evidence_pack(out_root, paper, finding)
+        draft_thread_for_pack(pack_dir)
+        if args.render_card:
+            render_evidence_card(pack_dir)
+        packs.append(str(pack_dir))
+
+    print(
+        json.dumps(
+            {"doi": paper.doi, "findings_count": len(findings), "packs": packs},
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    from litmus.evidence import verify_evidence_pack
+
+    pack_dir = Path(args.pack_dir)
+    if not pack_dir.exists():
+        print(
+            f"Error: pack directory not found: {pack_dir}\n"
+            "Why: verify expects a directory containing verdict.json and reproduce.py.\n"
+            "Fix: Pass the path emitted by `litmus audit-table`.",
+            file=sys.stderr,
+        )
+        return 2
+    ok, output = verify_evidence_pack(pack_dir)
+    print(output)
+    return 0 if ok else 1
+
+
+def _cmd_thread_approve(args: argparse.Namespace) -> int:
+    from litmus.xthreads import approve_thread
+
+    pack_dir = Path(args.pack_dir)
+    try:
+        status = approve_thread(pack_dir, reviewer=args.reviewer)
+    except (OSError, ValueError) as exc:
+        print(
+            f"Error: {exc}\n"
+            "Why: thread approval requires an existing drafted pack and a reviewer name.\n"
+            "Fix: Verify the pack path and pass --reviewer <name>.",
+            file=sys.stderr,
+        )
+        return 2
+    print(json.dumps(status, indent=2))
+    return 0
+
+
+def _cmd_check_doi(args: argparse.Namespace) -> int:
+    from litmus.ingest import (
+        ContentCache,
+        extract_crossref_retractions,
+        fetch_crossref_work,
+        fetch_openalex_work,
+    )
+
+    cache = ContentCache(
+        Path(args.cache_dir),
+        contact_email=args.contact_email,
+        offline=args.offline,
+    )
+    try:
+        cr_data, cr_sha = fetch_crossref_work(cache, args.doi)
+        oa_data, oa_sha = fetch_openalex_work(cache, args.doi)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+
+    retractions = extract_crossref_retractions(cr_data)
+    result = {
+        "doi": args.doi,
+        "crossref_sha256": cr_sha,
+        "openalex_sha256": oa_sha,
+        "crossref_retractions": retractions,
+        "openalex_is_retracted": bool(oa_data.get("is_retracted", False)),
+        "open_access": oa_data.get("open_access", {}),
+    }
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build top-level argparse CLI."""
+    parser = argparse.ArgumentParser(
+        prog="litmus",
+        description="Local-first scientific data forensics with reproducible proof bundles.",
+    )
+    parser.add_argument("--version", action="version", version=f"litmus {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_audit = sub.add_parser("audit-table", help="Audit a supplementary CSV/TSV/XLSX table.")
+    p_audit.add_argument("path", help="Path to .csv, .tsv, or .xlsx table")
+    p_audit.add_argument("--doi", required=True, help="Paper DOI")
+    p_audit.add_argument("--title", required=True, help="Paper title")
+    p_audit.add_argument("--journal", default="", help="Journal name")
+    p_audit.add_argument("--year", type=int, default=None, help="Publication year")
+    p_audit.add_argument("--caption", default="", help="Table caption for disclosure guard")
+    p_audit.add_argument("--out", default="findings", help="Output directory for evidence packs")
+    p_audit.add_argument(
+        "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
+    )
+    p_audit.set_defaults(func=_cmd_audit_table)
+
+    p_verify = sub.add_parser("verify", help="Verify an evidence pack offline via reproduce.py.")
+    p_verify.add_argument("pack_dir", help="Path to an evidence pack directory")
+    p_verify.set_defaults(func=_cmd_verify)
+
+    p_approve = sub.add_parser("thread-approve", help="Approve a drafted X thread for a pack.")
+    p_approve.add_argument("pack_dir", help="Path to an evidence pack directory")
+    p_approve.add_argument("--reviewer", required=True, help="Human reviewer identifier")
+    p_approve.set_defaults(func=_cmd_thread_approve)
+
+    p_doi = sub.add_parser("check-doi", help="Check Crossref & OpenAlex retraction status.")
+    p_doi.add_argument("doi", help="DOI to query")
+    p_doi.add_argument("--cache-dir", default=".litmus_cache", help="Local SHA-256 cache dir")
+    p_doi.add_argument(
+        "--contact-email", default="research@aegeanworks.studio", help="Polite pool contact email"
+    )
+    p_doi.add_argument("--offline", action="store_true", help="Read local cache only")
+    p_doi.set_defaults(func=_cmd_check_doi)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint."""
+    _configure_stdio()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

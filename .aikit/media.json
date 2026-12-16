@@ -1,0 +1,34 @@
+{
+  "assets": {
+    "logo": {
+      "commit": "",
+      "generated_at": "2026-12-16T18:14:40",
+      "generator": "aikit",
+      "path": "assets/logo.svg",
+      "review": null,
+      "status": "pending_review"
+    },
+    "social_preview": {
+      "commit": "",
+      "generated_at": "2026-12-16T18:14:40",
+      "generator": "aikit",
+      "path": "assets/social-preview.svg",
+      "review": null,
+      "status": "pending_review"
+    }
+  },
+  "has_ui": false,
+  "layout": "split",
+  "motif": "lens",
+  "name": "litmus",
+  "palette": [
+    "#12070d",
+    "#301213",
+    "#f566a4",
+    "#f5d68e"
+  ],
+  "repo": "Litmus",
+  "schema": 1,
+  "screenshots": [],
+  "ui_kind": "cli"
+}

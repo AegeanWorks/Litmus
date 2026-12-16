@@ -1,0 +1,198 @@
+"""Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache."""
+
+from __future__ import annotations
+
+import gzip
+import io
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from litmus import __version__
+from litmus.io_utils import canonical_json_dumps, sha256_bytes, write_atomic, write_atomic_text
+from litmus.models import PaperTable
+from litmus.parse import load_tables_from_path
+
+FetchFn = Callable[[str, dict[str, str], float], bytes]
+
+
+@dataclass(frozen=True)
+class CachedResponse:
+    """Content-addressed HTTP response artifact."""
+
+    url: str
+    sha256: str
+    body: bytes
+    from_cache: bool
+
+
+def default_http_fetch(url: str, headers: dict[str, str], timeout: float = 30.0) -> bytes:
+    """Fetch URL with stdlib urllib, explicit timeout, and gzip support."""
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        raw = resp.read()
+        encoding = resp.headers.get("Content-Encoding", "").lower()
+        if encoding == "gzip":
+            return gzip.decompress(raw)
+        return raw
+
+
+class ContentCache:
+    """SHA-256 content-addressed cache supporting 100% offline re-runs."""
+
+    def __init__(
+        self,
+        cache_dir: Path,
+        *,
+        contact_email: str = "research@aegeanworks.studio",
+        offline: bool = False,
+        fetcher: FetchFn | None = None,
+    ) -> None:
+        self.cache_dir = cache_dir
+        self.contact_email = contact_email
+        self.offline = offline
+        self._fetcher = fetcher or default_http_fetch
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "User-Agent": (
+                f"litmus/{__version__} "
+                f"(+https://github.com/AegeanWorks/litmus; mailto:{self.contact_email})"
+            ),
+            "Accept": "application/json, application/xml, */*",
+            "Accept-Encoding": "gzip",
+        }
+
+    def _url_index_path(self, url: str) -> Path:
+        key = sha256_bytes(url.encode("utf-8"))
+        return self.cache_dir / "index" / "url" / f"{key}.json"
+
+    def _blob_path(self, digest: str) -> Path:
+        return self.cache_dir / "objects" / digest[:2] / f"{digest}.blob"
+
+    def fetch(self, url: str, *, timeout: float = 30.0) -> CachedResponse:
+        """Return cached bytes or fetch, verify, and store atomically."""
+        idx_path = self._url_index_path(url)
+        if idx_path.exists():
+            meta = json.loads(idx_path.read_text(encoding="utf-8"))
+            digest = str(meta["sha256"])
+            blob_path = self._blob_path(digest)
+            if blob_path.exists():
+                body = blob_path.read_bytes()
+                if sha256_bytes(body) == digest:
+                    return CachedResponse(url=url, sha256=digest, body=body, from_cache=True)
+
+        if self.offline:
+            raise FileNotFoundError(
+                f"Offline cache miss for {url}\n"
+                "Why: --offline was requested and this URL is not in the local cache.\n"
+                "Fix: Re-run without --offline to populate the cache."
+            )
+
+        body = self._fetcher(url, self._headers(), timeout)
+        digest = sha256_bytes(body)
+        write_atomic(self._blob_path(digest), body)
+        write_atomic_text(
+            idx_path,
+            canonical_json_dumps({"url": url, "sha256": digest}),
+        )
+        return CachedResponse(url=url, sha256=digest, body=body, from_cache=False)
+
+    def fetch_json(self, url: str, *, timeout: float = 30.0) -> tuple[dict[str, Any], str]:
+        """Fetch and decode JSON, returning (parsed_dict, sha256)."""
+        resp = self.fetch(url, timeout=timeout)
+        return json.loads(resp.body.decode("utf-8")), resp.sha256
+
+
+def extract_crossref_retractions(crossref_payload: dict[str, Any]) -> list[dict[str, str]]:
+    """Extract retraction notices from Crossref `updated-by` (Retraction Watch) and `update-to`."""
+    message = crossref_payload.get("message", crossref_payload)
+    notices: list[dict[str, str]] = []
+    for field_name in ("updated-by", "update-to"):
+        entries = message.get(field_name, [])
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            update_type = str(entry.get("type", "")).lower()
+            if update_type in {"retraction", "retraction-and-replacement"}:
+                date_parts = entry.get("updated", {}).get("date-parts", [[]])
+                date_str = "-".join(str(p) for p in date_parts[0]) if date_parts and date_parts[0] else ""
+                notices.append(
+                    {
+                        "field": field_name,
+                        "type": update_type,
+                        "notice_doi": str(entry.get("DOI", "")),
+                        "source": str(entry.get("source", "")),
+                        "date": date_str,
+                    }
+                )
+    return notices
+
+
+def fetch_crossref_work(cache: ContentCache, doi: str) -> tuple[dict[str, Any], str]:
+    """Fetch Crossref metadata for a DOI (polite pool via mailto)."""
+    encoded = urllib.parse.quote(doi.strip(), safe="")
+    url = f"https://api.crossref.org/works/{encoded}?mailto={urllib.parse.quote(cache.contact_email)}"
+    return cache.fetch_json(url)
+
+
+def fetch_openalex_work(cache: ContentCache, doi: str) -> tuple[dict[str, Any], str]:
+    """Fetch OpenAlex singleton work by DOI ($0 keyless endpoint)."""
+    encoded = urllib.parse.quote(doi.strip(), safe="")
+    select = "doi,title,publication_year,is_retracted,open_access,primary_location,referenced_works"
+    url = (
+        f"https://api.openalex.org/works/doi:{encoded}"
+        f"?select={select}&mailto={urllib.parse.quote(cache.contact_email)}"
+    )
+    return cache.fetch_json(url)
+
+
+def search_europe_pmc(
+    cache: ContentCache,
+    query: str,
+    *,
+    page_size: int = 25,
+) -> tuple[list[dict[str, Any]], str]:
+    """Search Europe PMC for open-access papers with supplementary data."""
+    params = urllib.parse.urlencode(
+        {
+            "query": query,
+            "format": "json",
+            "resultType": "core",
+            "pageSize": min(max(1, page_size), 1000),
+        }
+    )
+    url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?{params}"
+    payload, digest = cache.fetch_json(url)
+    results = payload.get("resultList", {}).get("result", [])
+    return list(results), digest
+
+
+def extract_tables_from_suppl_zip(
+    zip_bytes: bytes,
+    extract_dir: Path,
+    *,
+    max_member_bytes: int = 50 * 1024 * 1024,
+) -> tuple[PaperTable, ...]:
+    """Safely extract tabular supplementary files (.csv, .tsv, .xlsx) from a ZIP archive."""
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    tables: list[PaperTable] = []
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
+        for info in archive.infolist():
+            if info.is_dir() or info.file_size > max_member_bytes:
+                continue
+            member_name = Path(info.filename).name
+            suffix = Path(member_name).suffix.lower()
+            if suffix not in {".csv", ".tsv", ".xlsx"}:
+                continue
+            target = extract_dir / member_name
+            write_atomic(target, archive.read(info.filename))
+            tables.extend(load_tables_from_path(target))
+    return tuple(tables)
