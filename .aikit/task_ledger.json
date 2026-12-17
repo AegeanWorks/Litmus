@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797450054.76525,
-    "completed_head": "19e2343781b36bb3aacebe3efb254f2dc7c4ced4",
-    "completed_tree": "94694e06f05eaf506344a6062fdad703ddcad630",
+    "completed_at": 1797541568.54978,
+    "completed_head": "8375ada4d13c6216d3377ec30674e9b98d0d3064",
+    "completed_tree": "bf77326a2398c5f97d514fc5ebe93a1e8d24e0a7",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797457242.7034,
-    "owner": "antigravity:a7dc0ac2",
-    "started_by": "antigravity:a7dc0ac2",
+    "lease_until": 1797548689.61278,
+    "owner": "kilo:deepseek-v4.1-flash",
+    "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T04-litmus-v4-precision",
-    "updated_at": 1797450042.7034,
+    "task_id": "T05-litmus-v5-precision",
+    "updated_at": 1797541489.61278,
     "workspaces": [
       {
         "name": "litmus",
@@ -255,6 +255,65 @@
       "task_id": "T04-litmus-v4-precision",
       "timestamp": 1797450054.76525,
       "timestamp_str": "2026-12-16 22:40:54"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Harden JATS/table/supplement/PRNG/statcheck precision guards and add direct PLOS/Springer supplement fallback; [2/2] Update KB/ADR, pass 6/6 aikit gates, verify the PLOS One GRIM pack, and deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "High-precision verified anomalies with reproducible packs, direct PLOS/Springer supplement coverage, and fast cached PRNG scanning",
+        "mitigation": "Offline fixture tests for each guard, replay of cached hunts, 62-test regression suite, and aikit check litmus before delivery",
+        "risks": "contract: new PaperTable.multi_block field and supplementary URL mapping; dependency: openpyxl/numpy/scipy unchanged; concurrency: read-only cached streams; state: cache and evidence packs remain atomic",
+        "why": "Live 2025-2026 hunts exposed false-positive classes (rowspan misalignment, pooled SEM rows, continuous-scale GRIM, messy multi-block XLSX, cross-sheet copies, scientific-notation p-values) and missed publisher-hosted supplementary tables"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "dd586bccf1c91d63e36abf39bcab7cdf1fc2d73f5dcdf4fd96395ae6c8ad011e",
+      "status": "in_progress",
+      "task_id": "T05-litmus-v5-precision",
+      "timestamp": 1797541200.70387,
+      "timestamp_str": "2026-12-18 00:00:00",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] Precision hardening complete: JATS rowspan/colspan grid, summary/index/auxiliary guards, direct PLOS/Springer supplement fallback, GRIM integer-scale confirmation, statcheck floor/scientific-p guards, multi-block XLSX skip, cached PRNG streams, thread length guard; 6/6 AIKit gates passed (62/62 tests in 5.7s)",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T05-litmus-v5-precision",
+      "timestamp": 1797541489.61278,
+      "timestamp_str": "2026-12-18 00:04:49",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T05-litmus-v5-precision' completed successfully.",
+      "head": "8375ada4d13c6216d3377ec30674e9b98d0d3064",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T05-litmus-v5-precision",
+      "timestamp": 1797541568.54978,
+      "timestamp_str": "2026-12-18 00:06:08"
     }
   ],
   "version": 1
