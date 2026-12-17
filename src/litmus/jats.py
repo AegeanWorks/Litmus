@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from typing import Any
 
 from litmus.models import CitationRecord, PaperTable
+from litmus.parse import is_summary_label, is_summary_row, normalize_p_value
 
 _XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 
@@ -45,29 +46,34 @@ _SPACE_RE = re.compile(r"\s+")
 _TAG_RE = re.compile(r"</?([A-Za-z_][\w:.-]*)(?:\s+[^>]*)?>")
 
 _NUM = r"[+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)"
+_SUP_EXP = r"(?:[+\-\u2212]?\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+)"
 _DF = r"\d+(?:\.\d+)?"
 _P_OP = r"(?:<=|>=|[=<>≤≥])"
 _HS = r"[^\S\n]*"
+_P_NUM = (
+    rf"{_NUM}(?:[eE][+\-]?\d+|{_HS}(?:×|x|\*){_HS}10"
+    rf"(?:{_HS}(?:\^|\*\*){_HS}?)?{_HS}{_SUP_EXP})?"
+)
 
 _T_STAT_RE = re.compile(
     rf"(?<![A-Za-z0-9_])t{_HS}\({_HS}(?P<df1>{_DF}){_HS}\){_HS}={_HS}(?P<stat>{_NUM})"
-    rf"{_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_NUM})",
+    rf"{_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_P_NUM})",
     re.IGNORECASE,
 )
 _F_STAT_RE = re.compile(
     rf"(?<![A-Za-z0-9_])F{_HS}\({_HS}(?P<df1>{_DF}){_HS},{_HS}(?P<df2>{_DF}){_HS}\)"
-    rf"{_HS}={_HS}(?P<stat>{_NUM}){_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_NUM})",
+    rf"{_HS}={_HS}(?P<stat>{_NUM}){_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_P_NUM})",
     re.IGNORECASE,
 )
 _CHI2_STAT_RE = re.compile(
     rf"(?<![A-Za-z0-9_])(?:chi{_HS}\^?{_HS}2|χ{_HS}2|χ²){_HS}\({_HS}(?P<df1>{_DF})"
     rf"(?:{_HS},{_HS}[nN]{_HS}={_HS}\d+)?{_HS}\){_HS}={_HS}(?P<stat>{_NUM})"
-    rf"{_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_NUM})",
+    rf"{_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_P_NUM})",
     re.IGNORECASE,
 )
 _R_STAT_RE = re.compile(
     rf"(?<![A-Za-z0-9_])r{_HS}\({_HS}(?P<df1>{_DF}){_HS}\){_HS}={_HS}(?P<stat>{_NUM})"
-    rf"{_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_NUM})",
+    rf"{_HS}[,;]{_HS}p{_HS}(?P<op>{_P_OP}){_HS}(?P<p>{_P_NUM})",
     re.IGNORECASE,
 )
 
@@ -141,28 +147,75 @@ def _normalize_p_op(op: str) -> str:
     return "="
 
 
-def _extract_row_cells(tr: ET.Element) -> tuple[list[str], bool]:
-    """Extract cell text from a <tr>, expanding positive colspan, and note if all cells are <th>."""
-    cells: list[str] = []
-    saw_cell = False
-    all_th = True
+def _parse_span(raw: str | None, *, max_span: int = 50) -> int:
+    if raw is None:
+        return 1
+    try:
+        return max(1, min(int(str(raw).strip()), max_span))
+    except ValueError:
+        return 1
+
+
+def _iter_cell_children(tr: ET.Element) -> list[tuple[str, ET.Element]]:
+    result: list[tuple[str, ET.Element]] = []
     for child in tr:
         tag = _local_name(child.tag)
-        if tag not in {"th", "td"}:
+        if tag in {"th", "td"}:
+            result.append((tag, child))
+    return result
+
+
+def _extract_section_rows(tr_elements: list[ET.Element]) -> list[tuple[list[str], bool]]:
+    """Build a row grid for a sequence of <tr>, honoring rowspan and colspan."""
+    rows_out: list[tuple[list[str], bool]] = []
+    active_spans: dict[int, tuple[int, str, bool]] = {}
+    for tr in tr_elements:
+        carried: dict[int, tuple[str, bool]] = {}
+        next_spans: dict[int, tuple[int, str, bool]] = {}
+        for col, (rows_left, text, is_th) in active_spans.items():
+            carried[col] = (text, is_th)
+            if rows_left > 1:
+                next_spans[col] = (rows_left - 1, text, is_th)
+
+        placed: dict[int, tuple[str, bool]] = {}
+        col = 0
+        for tag, child in _iter_cell_children(tr):
+            while col in carried or col in placed:
+                col += 1
+            is_th = tag == "th"
+            text = _text_content(child)
+            colspan = _parse_span(child.attrib.get("colspan"))
+            rowspan = _parse_span(child.attrib.get("rowspan"))
+            for offset in range(colspan):
+                target = col + offset
+                placed[target] = (text, is_th)
+                if rowspan > 1:
+                    next_spans[target] = (rowspan - 1, text, is_th)
+            col += colspan
+
+        active_spans = next_spans
+        if not placed and not carried:
             continue
-        saw_cell = True
-        if tag != "th":
-            all_th = False
-        text = _text_content(child)
-        colspan_raw = child.attrib.get("colspan", "1").strip()
-        try:
-            colspan = max(1, min(int(colspan_raw), 50))
-        except ValueError:
-            colspan = 1
-        cells.append(text)
-        for _ in range(colspan - 1):
+        width = max(max(placed, default=-1), max(carried, default=-1)) + 1
+        cells: list[str] = []
+        saw_cell = False
+        all_th = True
+        for idx in range(width):
+            if idx in placed:
+                text, is_th = placed[idx]
+                saw_cell = True
+                if not is_th:
+                    all_th = False
+            elif idx in carried:
+                text, is_th = carried[idx]
+                saw_cell = True
+                if not is_th:
+                    all_th = False
+            else:
+                text = ""
             cells.append(text)
-    return cells, (saw_cell and all_th)
+        rows_out.append((cells, saw_cell and all_th))
+    return rows_out
 
 
 def _extract_single_table(
@@ -177,30 +230,32 @@ def _extract_single_table(
     head_rows: list[list[str]] = []
     body_rows: list[list[str]] = []
 
-    for child in table_el:
-        cname = _local_name(child.tag)
-        if cname == "thead":
-            for tr in _iter_local(child, "tr"):
-                cells, _ = _extract_row_cells(tr)
-                if any(cells):
-                    head_rows.append(cells)
-        elif cname == "tbody":
-            for tr in _iter_local(child, "tr"):
-                cells, all_th = _extract_row_cells(tr)
-                if not any(cells):
-                    continue
-                if not head_rows and not body_rows and all_th:
-                    head_rows.append(cells)
-                else:
-                    body_rows.append(cells)
-        elif cname == "tr":
-            cells, all_th = _extract_row_cells(child)
+    def _consume_grid(grid_rows: list[tuple[list[str], bool]], *, force_head: bool = False) -> None:
+        for cells, all_th in grid_rows:
             if not any(cells):
                 continue
-            if not head_rows and not body_rows and all_th:
+            if force_head or (not head_rows and not body_rows and all_th):
                 head_rows.append(cells)
             else:
                 body_rows.append(cells)
+
+    direct_trs: list[ET.Element] = []
+    for child in table_el:
+        cname = _local_name(child.tag)
+        if cname == "thead":
+            if direct_trs:
+                _consume_grid(_extract_section_rows(direct_trs))
+                direct_trs = []
+            _consume_grid(_extract_section_rows(_iter_local(child, "tr")), force_head=True)
+        elif cname == "tbody":
+            if direct_trs:
+                _consume_grid(_extract_section_rows(direct_trs))
+                direct_trs = []
+            _consume_grid(_extract_section_rows(_iter_local(child, "tr")))
+        elif cname == "tr":
+            direct_trs.append(child)
+    if direct_trs:
+        _consume_grid(_extract_section_rows(direct_trs))
 
     if not head_rows and not body_rows:
         return None
@@ -299,7 +354,7 @@ def extract_table_grim_triples(table: PaperTable) -> list[dict[str, Any]]:
     """
     triples: list[dict[str, Any]] = []
     for col_idx, col_name in enumerate(table.headers):
-        if "%" in col_name:
+        if "%" in col_name or is_summary_label(col_name):
             continue
         n_match = _HEADER_N_RE.search(col_name)
         if n_match is None:
@@ -308,6 +363,8 @@ def extract_table_grim_triples(table: PaperTable) -> list[dict[str, Any]]:
         if n_val <= 0:
             continue
         for row_idx, row in enumerate(table.rows):
+            if is_summary_row(row):
+                continue
             if col_idx >= len(row):
                 continue
             cell = row[col_idx]
@@ -514,7 +571,7 @@ def extract_jats_stat_claims(xml_text: str) -> list[dict[str, Any]]:
         df1 = float(match.group("df1"))
         df2 = float(match.group("df2")) if "df2" in match.groupdict() and match.group("df2") else None
         stat_raw = _normalize_num(match.group("stat"))
-        p_raw = _normalize_num(match.group("p"))
+        p_raw = normalize_p_value(match.group("p"))
         p_op = _normalize_p_op(match.group("op"))
         snippet = _snippet_around(plain, start, end)
         df_desc = f"{match.group('df1')},{match.group('df2')}" if df2 is not None else match.group("df1")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from litmus.models import ConfidenceTier, Finding
-from litmus.parse import parse_exact_number
+from litmus.parse import normalize_p_value, parse_exact_number
 
 
 def _recompute_p_values(
@@ -61,7 +61,7 @@ def check_test_statistic(
     """Check a reported test statistic and p-value for mathematical impossibility or gross mismatch."""
     st = stat_type.lower()
     stat_p = parse_exact_number(stat_raw)
-    p_parsed = parse_exact_number(p_raw)
+    p_parsed = parse_exact_number(normalize_p_value(p_raw))
     if stat_p is None or p_parsed is None:
         return None
 
@@ -131,6 +131,8 @@ def check_test_statistic(
         tier = ConfidenceTier.NEEDS_HUMAN_REVIEW
     else:
         return None
+    if tier == ConfidenceTier.VERIFIED_ANOMALY and p_val <= 0.001 and p_best < p_val:
+        tier = ConfidenceTier.NEEDS_HUMAN_REVIEW
 
     return Finding(
         detector="STATCHECK",

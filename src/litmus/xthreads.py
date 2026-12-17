@@ -66,6 +66,17 @@ def lint_thread_posts(
     return errors
 
 
+def _shorten(text: str, limit: int) -> str:
+    clean = " ".join(str(text).split())
+    if limit <= 0:
+        return ""
+    if len(clean) <= limit:
+        return clean
+    if limit <= 3:
+        return clean[:limit]
+    return clean[: limit - 3].rstrip() + "..."
+
+
 def build_thread_posts(verdict: dict[str, Any]) -> list[str]:
     """Build a neutral, deterministic 4-post @AegeanWorks X thread from verdict.json."""
     paper = verdict["paper"]
@@ -75,13 +86,31 @@ def build_thread_posts(verdict: dict[str, Any]) -> list[str]:
     journal = str(paper.get("journal") or "peer-reviewed journal")
     year = str(paper.get("year") or "")
     venue = f"{journal} {year}".strip()
+    detector = str(finding["detector"])
+    location = str(finding.get("location") or "the reported table")
 
-    p1 = (
-        f"We machine-audited public data from a peer-reviewed paper ({doi}, {venue}). "
-        f"Detector {finding['detector']} flagged a mathematically verifiable inconsistency "
-        f"at {finding['location'] or 'the reported table'}. Full offline proof below."
-    )
-    summary_short = str(finding["summary"])[:220]
+    p1 = ""
+    for venue_text in (venue, _shorten(journal, 28), ""):
+        for loc_limit in (72, 56, 44, 32, 20, 12, 0):
+            loc = _shorten(location, loc_limit) if loc_limit else "the reported table"
+            venue_part = f", {venue_text}" if venue_text else ""
+            candidate = (
+                f"We audited public data from a peer-reviewed paper ({doi}{venue_part}). "
+                f"Detector {detector} flagged a verifiable inconsistency at {loc}. "
+                "Offline proof below."
+            )
+            if weighted_x_length(candidate) <= MAX_POST_WEIGHTED_CHARS:
+                p1 = candidate
+                break
+        if p1:
+            break
+    if not p1:
+        p1 = _shorten(
+            f"We audited public data from {doi}. Detector {detector} flagged a verifiable inconsistency.",
+            MAX_POST_WEIGHTED_CHARS,
+        )
+
+    summary_short = _shorten(str(finding["summary"]), 220)
     p2 = f"Finding ({finding['code']}): {summary_short}"
     p3 = (
         f"Reproduce offline (no API keys, no dependencies): run `python reproduce.py` on "

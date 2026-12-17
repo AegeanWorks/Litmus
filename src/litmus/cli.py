@@ -152,6 +152,7 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             contact_email=args.contact_email,
             offline=args.offline,
             render_card=args.render_card,
+            max_citations=args.max_citations,
             source=args.source,
         )
     except FileNotFoundError as exc:
@@ -220,6 +221,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Europe PMC search query",
     )
     p_sweep.add_argument("--limit", type=int, default=10, help="Max papers to audit")
+    p_sweep.add_argument(
+        "--max-citations",
+        type=int,
+        default=25,
+        help="Max bibliography DOIs to verify per paper (0 skips citation checks)",
+    )
     p_sweep.add_argument("--cache-dir", default=".litmus_cache", help="Local SHA-256 cache dir")
     p_sweep.add_argument("--out", default="findings", help="Output directory for evidence packs")
     p_sweep.add_argument(

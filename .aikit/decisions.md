@@ -16,11 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-1 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+2 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (1): 1
+- **other** (1): 2
 
 <!-- adr-index:end -->
 
@@ -30,3 +31,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: Two free-model (nvidia/z-ai/glm-5.3-flash) architecture analyses were verified before coding. Verification caught two algebraic bugs in the draft detector spec (missing factor of 2 in GRIM bounds and redundant 10^d division in PRNG grid cell count K) and confirmed live 2026 API behavior (Crossref updated-by for Retraction Watch retractions, OpenAlex  singleton DOI lookups).
 - **Decision**: Use exact Fraction arithmetic for GRIM/GRIMMER with truncation/SE/variance rescues, exact scaled-grid K = max(X)-min(X)+1 with log10_fp <= -9 for PRNG matches, check both updated-by and update-to in Crossref, cap ghost citations at NEEDS_HUMAN_REVIEW, and enforce a deterministic neutral-phrasing tone linter and human approval queue before any @AegeanWorks X post.
 - **Consequences**: Zero-false-positive public disclosure boundary; all findings are independently reproducible offline via standalone reproduce.py and SHA-256 provenance.
+
+### ADR-002: Precision hardening after live 2026 hunts and direct PLOS/Springer supplement fallback
+- **Date**: 2026-12-17
+- **Status**: Accepted
+- **Context**: A 50-paper live sweep of 2025-2026 PLOS One / Nature Communications / Scientific Reports papers (including direct supplementary XLSX downloads) surfaced real anomalies plus three false-positive classes: (1) missing JATS rowspan/colspan alignment and pooled SEM/Mean rows causing duplicate-block hits on factor tables; (2) continuous measurements (insulin, glucose, HOMA-IR, fold uptake) and continuous table columns being GRIM-flagged without integer-scale evidence; (3) messy multi-block supplementary XLSX sheets, cross-sheet shared inputs/axes/error columns and formula-derived columns producing hundreds of duplicate-block hits, plus `p = 5.8 × 10⁻⁴` parsed as impossible `p = 5.8`.
+- **Decision**: Parse JATS tables with a grid-aware rowspan/colspan algorithm; skip summary rows/labels and index/error/axis columns; downgrade all cross-table duplicates to NEEDS_HUMAN_REVIEW and skip cross-sheet `.xlsx` comparisons; detect multi-block XLSX sheets and exclude them from duplicate/PRNG scanning; require integer-scale keyword evidence or column-majority GRIM consistency before emitting GRIM/GRIMMER findings; cap `p<=0.001` floor reporting at NEEDS_HUMAN_REVIEW; normalize scientific-notation p-values; cache PRNG streams and cap scan series at 512 values; add direct PLOS/Springer Nature supplementary-table fetching from JATS hrefs; shorten long X thread locations to fit 280 weighted chars.
+- **Consequences**: The 50-paper PLOS/Nature replay and 40-paper Scientific Reports replay drop from 10 and 5 false-positive VERIFIED_ANOMALY packs to only the human-verified `10.1371/journal.pone.0352466` GRIM pack. Precision is preserved while human-review candidates remain visible; direct PLOS/Springer supplement hunting works without Europe PMC's supplementary ZIP endpoint.

@@ -26,9 +26,15 @@ PYTHONPATH=src python -m litmus.cli thread-approve findings/<finding_id> --revie
 # Check Crossref (Retraction Watch `updated-by`) + OpenAlex ($0 singleton) retraction status
 PYTHONPATH=src python -m litmus.cli check-doi 10.1016/s0140-6736(97)11096-0
 
-# Sweep recent open-access Europe PMC papers and emit verified evidence packs + PNG cards
-PYTHONPATH=src python -m litmus.cli sweep --limit 10 --render-card
+# Sweep recent open-access papers (Europe PMC / NCBI PMC / OpenAlex) and emit verified evidence packs + PNG cards
+PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --max-citations 0 --render-card
 ```
+
+`litmus sweep` also fetches publisher-hosted supplementary tables directly from JATS hrefs for PLOS
+(`journals.plos.org`) and Springer Nature (`static-content.springer.com`, including *Nature
+Communications* and *Scientific Reports*) when Europe PMC's supplementary ZIP endpoint is unavailable.
+Pass `--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER, duplicates,
+statcheck) without bibliography verification.
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
@@ -57,22 +63,22 @@ litmus/
 │       ├── __init__.py       <- Package version
 │       ├── models.py         <- Frozen DTOs (ParsedNumber, PaperTable, Finding, ConfidenceTier)
 │       ├── io_utils.py       <- Atomic writes (temp+fsync+replace), SHA-256, canonical JSON
-│       ├── parse.py          <- Exact-Decimal parser (trailing-zero precision) & CSV/TSV/XLSX loader
+│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary row/column guards & CSV/TSV/XLSX loader (multi-block detection)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
-│       ├── ingest.py         <- SHA-256 cache + Europe PMC, Crossref (`updated-by`), OpenAlex ($0)
-│       ├── jats.py           <- Namespace-safe JATS XML table, citation, and stat-claim extractor
-│       ├── sweep.py          <- End-to-end Europe PMC -> Crossref -> OpenAlex -> detector sweep engine
+│       ├── ingest.py         <- SHA-256 cache + Europe PMC, Crossref (`updated-by`), OpenAlex ($0), direct PLOS/Springer supplements
+│       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
+│       ├── sweep.py          <- End-to-end paper discovery -> retraction gate -> JATS/supplements -> detector sweep engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports
-│       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib) with log10_fp <= -9 bound
+│       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib) with cached streams & log10_fp <= -9 bound
 │       │   ├── grim.py       <- Exact Fraction GRIM, % GRIM, and GRIMMER with SE/variance rescues
-│       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE)
-│       │   ├── statcheck.py  <- Rounding-aware p-value recalculation & impossible domain values
-│       │   └── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks
+│       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/xlsx guards
+│       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
+│       │   └── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + standalone offline reproduce.py
 │       ├── render.py         <- Dark-theme 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
-│       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi)
+│       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi, sweep)
 ├── tests/                    <- Offline unit & end-to-end tests
 ├── demo.py                   <- AI-compat scripted drive (WORLD-DELTA lines)
 ├── inventory.py              <- AI-compat control inventory

@@ -330,3 +330,75 @@ def extract_tables_from_suppl_zip(
             write_atomic(target, archive.read(info.filename))
             tables.extend(load_tables_from_path(target))
     return tuple(tables)
+
+
+_PLOS_SUPPL_RE = re.compile(r"^pone\.(\d+)\.(s\d+)\.[A-Za-z0-9]+$", re.IGNORECASE)
+_SPRINGER_SUPPL_RE = re.compile(r"_MOESM\d+_ESM\.[A-Za-z0-9]+$", re.IGNORECASE)
+_SUPPORTED_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx"})
+
+
+def direct_suppl_url(doi: str, href: str) -> str | None:
+    """Map a JATS supplementary-material href to a PLOS or Springer Nature direct URL."""
+    clean_href = href.strip()
+    if not clean_href:
+        return None
+    filename = Path(clean_href).name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in _SUPPORTED_SUPPL_SUFFIXES:
+        return None
+
+    plos_match = _PLOS_SUPPL_RE.match(filename)
+    if plos_match:
+        article_num, supp_id = plos_match.group(1), plos_match.group(2)
+        return (
+            "https://journals.plos.org/plosone/article/file?type=supplementary"
+            f"&id=info:doi/10.1371/journal.pone.{article_num}.{supp_id}"
+        )
+
+    clean_doi = doi.strip()
+    if clean_doi.lower().startswith("10.1038/") and _SPRINGER_SUPPL_RE.search(filename):
+        encoded_doi = urllib.parse.quote(f"art:{clean_doi}", safe="")
+        encoded_name = urllib.parse.quote(filename, safe="")
+        return (
+            f"https://static-content.springer.com/esm/{encoded_doi}/MediaObjects/{encoded_name}"
+        )
+    return None
+
+
+def fetch_direct_suppl_tables(
+    cache: ContentCache,
+    doi: str,
+    hrefs: tuple[str, ...],
+    extract_dir: Path,
+    *,
+    max_file_bytes: int = 50 * 1024 * 1024,
+) -> tuple[tuple[PaperTable, ...], list[str], list[str]]:
+    """Fetch publisher-hosted supplementary tables directly from JATS hrefs."""
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    tables: list[PaperTable] = []
+    urls: list[str] = []
+    warnings: list[str] = []
+    for idx, href in enumerate(hrefs, start=1):
+        url = direct_suppl_url(doi, href)
+        if not url:
+            continue
+        try:
+            resp = cache.fetch(url)
+        except (urllib.error.URLError, TimeoutError, FileNotFoundError, ValueError, OSError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            warnings.append(f"Direct supplement skipped for {href}: {exc}")
+            continue
+        if len(resp.body) > max_file_bytes:
+            warnings.append(f"Direct supplement skipped for {href}: exceeded size limit")
+            continue
+        filename = Path(href).name
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or f"supp_{idx}{Path(href).suffix}"
+        target = extract_dir / safe_name
+        write_atomic(target, resp.body)
+        urls.append(url)
+        try:
+            tables.extend(load_tables_from_path(target))
+        except (OSError, ValueError, zipfile.BadZipFile, EOFError) as exc:
+            warnings.append(f"Direct supplement parse skipped for {href}: {exc}")
+    return tuple(tables), urls, warnings

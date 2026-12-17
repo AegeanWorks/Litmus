@@ -57,6 +57,7 @@ class PaperTable:
     caption: str = ""
     surrounding_text: str = ""
     sheet_name: str = ""
+    multi_block: bool = False
 
 
 @dataclass(frozen=True)

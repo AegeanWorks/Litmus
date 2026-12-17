@@ -5,13 +5,18 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
 from litmus.context import assess_table_context
 from litmus.io_utils import sha256_bytes
 from litmus.models import ConfidenceTier, ContextStatus, Finding, PaperTable, ParsedNumber
-from litmus.parse import extract_numeric_column
+from litmus.parse import (
+    extract_numeric_column,
+    is_auxiliary_header,
+    is_summary_label,
+)
 
 _MAGIC_SEEDS: tuple[int, ...] = (
     0, 1, 2, 3, 7, 11, 13, 42, 69, 99, 100, 123, 321, 420, 555, 666, 777,
@@ -60,6 +65,13 @@ def _generate_stream(family: str, distribution: str, seed: int, length: int) -> 
             vals = [rng.gauss(0.0, 1.0) for _ in range(length)]
         return np.asarray(vals, dtype=np.float64)
     raise ValueError(f"Unknown PRNG family: {family}")
+
+
+@lru_cache(maxsize=4096)
+def _cached_stream(family: str, distribution: str, seed: int, length: int) -> np.ndarray:
+    stream = _generate_stream(family, distribution, seed, length)
+    stream.setflags(write=False)
+    return stream
 
 
 def _prepare_ordering_target(
@@ -274,7 +286,7 @@ def detect_prng_in_series(
     for family in families:
         for dist in distributions:
             for seed in seed_list:
-                stream = _generate_stream(family, dist, seed, eff_len)
+                stream = _cached_stream(family, dist, seed, eff_len)
                 for ordering_name, target_arr, mean_x, dx, ss_x in prepared_orderings:
                     hits = _find_window_matches_vectorized(
                         stream,
@@ -364,15 +376,22 @@ def detect_prng_in_table(
     paper_text: str = "",
     seeds: tuple[int, ...] | None = None,
     stream_length: int = 256,
+    max_values: int = 512,
 ) -> list[Finding]:
-    """Scan all numeric columns of a PaperTable for undisclosed PRNG streams."""
+    """Scan numeric columns of a simple PaperTable for undisclosed PRNG streams."""
+    if table.multi_block:
+        return []
     findings: list[Finding] = []
     num_cols = max((len(r) for r in table.rows), default=0)
     for col_idx in range(num_cols):
+        col_name = table.headers[col_idx] if col_idx < len(table.headers) else f"col_{col_idx}"
+        if is_auxiliary_header(col_name) or is_summary_label(col_name):
+            continue
         series = extract_numeric_column(table, col_idx)
         if len(series) < 10:
             continue
-        col_name = table.headers[col_idx] if col_idx < len(table.headers) else f"col_{col_idx}"
+        if max_values > 0 and len(series) > max_values:
+            series = series[:max_values]
         finding = detect_prng_in_series(
             series,
             seeds=seeds,

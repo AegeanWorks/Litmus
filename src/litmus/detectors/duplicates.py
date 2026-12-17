@@ -3,12 +3,32 @@
 from __future__ import annotations
 
 import math
+import re
 from decimal import Decimal
 
 from litmus.models import ConfidenceTier, Finding, PaperTable, ParsedNumber
-from litmus.parse import extract_numeric_column
+from litmus.parse import extract_numeric_column, is_auxiliary_header, is_summary_label
 
 _TRIVIAL_VALUES = frozenset({Decimal("0"), Decimal("1"), Decimal("-1"), Decimal("100")})
+_INDEX_HEADER_RE = re.compile(
+    r"^(?:#|id|index|rank|s\.?\s*no\.?|serial(?:\s*(?:no\.?|number))?|no\.)$",
+    re.IGNORECASE,
+)
+
+
+def _is_index_header(name: str) -> bool:
+    return bool(_INDEX_HEADER_RE.match(name.strip()))
+
+
+def _is_sequential_index(series: tuple[ParsedNumber, ...]) -> bool:
+    if len(series) < 3:
+        return False
+    ints: list[int] = []
+    for item in series:
+        if item.decimals != 0:
+            return False
+        ints.append(int(item.value))
+    return ints[0] in (0, 1) and all(ints[i + 1] == ints[i] + 1 for i in range(len(ints) - 1))
 
 
 def _column_is_nontrivial(col: tuple[ParsedNumber, ...]) -> bool:
@@ -25,6 +45,7 @@ def _check_pair(
     loc_a: str,
     loc_b: str,
     total_pairs: int,
+    force_review: bool = False,
 ) -> Finding | None:
     n = min(len(col_a), len(col_b))
     if n < 8:
@@ -47,7 +68,7 @@ def _check_pair(
         log10_fp = math.log10(max(1, total_pairs)) - n * math.log10(k_cells)
         tier = (
             ConfidenceTier.VERIFIED_ANOMALY
-            if log10_fp <= -9.0
+            if log10_fp <= -9.0 and not force_review
             else ConfidenceTier.NEEDS_HUMAN_REVIEW
         )
         return Finding(
@@ -66,13 +87,12 @@ def _check_pair(
         )
 
     # 2. Constant additive offset: xb[i] - xa[i] == const != 0
-    diffs = {xb[i] - xa[i] for i in range(n)}
-    if len(diffs) == 1:
-        offset_scaled = next(iter(diffs))
+    offset_scaled = xb[0] - xa[0]
+    if offset_scaled != 0 and all(xb[i] - xa[i] == offset_scaled for i in range(1, n)):
         log10_fp = math.log10(max(1, total_pairs)) - (n - 1) * math.log10(k_cells)
         tier = (
             ConfidenceTier.VERIFIED_ANOMALY
-            if log10_fp <= -9.0
+            if log10_fp <= -9.0 and not force_review
             else ConfidenceTier.NEEDS_HUMAN_REVIEW
         )
         offset_val = Decimal(offset_scaled) / Decimal(scale)
@@ -99,64 +119,107 @@ def _check_pair(
 
     # 3. Exact affine transform (requires n >= 12 and >= 4 distinct values)
     if n >= 12 and len(set(xa)) >= 4:
-        mean_a = sum(xa) / n
-        mean_b = sum(xb) / n
-        var_a = sum((v - mean_a) ** 2 for v in xa)
-        if var_a > 0:
-            slope = sum((xa[i] - mean_a) * (xb[i] - mean_b) for i in range(n)) / var_a
-            intercept = mean_b - slope * mean_a
-            if abs(slope) > 1e-9 and all(abs(slope * xa[i] + intercept - xb[i]) <= 0.5 + 1e-6 for i in range(n)):
-                log10_fp = math.log10(max(1, total_pairs)) - (n - 2) * math.log10(k_cells)
-                tier = (
-                    ConfidenceTier.VERIFIED_ANOMALY
-                    if log10_fp <= -9.0
-                    else ConfidenceTier.NEEDS_HUMAN_REVIEW
-                )
-                return Finding(
-                    detector="DUPLICATE_BLOCK",
-                    code="DUP_AFFINE",
-                    tier=tier,
-                    summary=(
-                        f"Column {loc_b} is an exact affine transform of {loc_a} "
-                        f"(a={slope:.6g}) across {n} values (log10_fp={log10_fp:.1f})."
-                    ),
-                    location=f"{loc_a} <-> {loc_b}",
-                    log10_fp=round(log10_fp, 3),
-                    reported_values=tuple(v.raw for v in b_vals[:6]),
-                    proof={
-                        "pattern": "AFFINE",
-                        "slope": slope,
-                        "intercept_scaled": intercept,
-                        "n": n,
-                        "k_cells": k_cells,
-                        "log10_fp": round(log10_fp, 3),
-                    },
-                    public_eligible=(tier == ConfidenceTier.VERIFIED_ANOMALY),
-                )
+        first_diff = next((i for i in range(1, n) if xa[i] != xa[0]), None)
+        if first_diff is not None:
+            quick_slope = (xb[first_diff] - xb[0]) / (xa[first_diff] - xa[0])
+            quick_intercept = xb[0] - quick_slope * xa[0]
+            quick_ok = abs(quick_slope) > 1e-9
+            if quick_ok:
+                checked = 0
+                for i in range(n):
+                    if xa[i] == xa[0]:
+                        continue
+                    if abs(quick_slope * xa[i] + quick_intercept - xb[i]) > 1.0:
+                        quick_ok = False
+                        break
+                    checked += 1
+                    if checked >= 6:
+                        break
+            if quick_ok:
+                mean_a = sum(xa) / n
+                mean_b = sum(xb) / n
+                var_a = sum((v - mean_a) ** 2 for v in xa)
+                if var_a > 0:
+                    slope = sum((xa[i] - mean_a) * (xb[i] - mean_b) for i in range(n)) / var_a
+                    intercept = mean_b - slope * mean_a
+                    if abs(slope) > 1e-9 and all(abs(slope * xa[i] + intercept - xb[i]) <= 0.5 + 1e-6 for i in range(n)):
+                        log10_fp = math.log10(max(1, total_pairs)) - (n - 2) * math.log10(k_cells)
+                        tier = (
+                            ConfidenceTier.VERIFIED_ANOMALY
+                            if log10_fp <= -9.0 and not force_review
+                            else ConfidenceTier.NEEDS_HUMAN_REVIEW
+                        )
+                        return Finding(
+                            detector="DUPLICATE_BLOCK",
+                            code="DUP_AFFINE",
+                            tier=tier,
+                            summary=(
+                                f"Column {loc_b} is an exact affine transform of {loc_a} "
+                                f"(a={slope:.6g}) across {n} values (log10_fp={log10_fp:.1f})."
+                            ),
+                            location=f"{loc_a} <-> {loc_b}",
+                            log10_fp=round(log10_fp, 3),
+                            reported_values=tuple(v.raw for v in b_vals[:6]),
+                            proof={
+                                "pattern": "AFFINE",
+                                "slope": slope,
+                                "intercept_scaled": intercept,
+                                "n": n,
+                                "k_cells": k_cells,
+                                "log10_fp": round(log10_fp, 3),
+                            },
+                            public_eligible=(tier == ConfidenceTier.VERIFIED_ANOMALY),
+                        )
     return None
 
 
 def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
     """Compare all numeric columns within and across tables for copy-paste blocks."""
-    columns: list[tuple[str, tuple[ParsedNumber, ...]]] = []
+    columns: list[tuple[str, str, str, tuple[ParsedNumber, ...]]] = []
     for table in tables:
+        if table.multi_block:
+            continue
         num_cols = max((len(r) for r in table.rows), default=0)
         for col_idx in range(num_cols):
+            col_name = table.headers[col_idx] if col_idx < len(table.headers) else f"col_{col_idx}"
+            if (
+                is_summary_label(col_name)
+                or _is_index_header(col_name)
+                or is_auxiliary_header(col_name)
+            ):
+                continue
             series = extract_numeric_column(table, col_idx)
-            if len(series) >= 8:
-                col_name = table.headers[col_idx] if col_idx < len(table.headers) else f"col_{col_idx}"
-                columns.append((f"{table.table_id}:{col_name}", series))
+            if len(series) < 8 or _is_sequential_index(series):
+                continue
+            columns.append(
+                (
+                    f"{table.table_id}:{col_name}",
+                    table.table_id,
+                    table.source_file.lower(),
+                    series,
+                )
+            )
 
     total_pairs = len(columns) * (len(columns) - 1) // 2
     findings: list[Finding] = []
     for i in range(len(columns)):
         for j in range(i + 1, len(columns)):
+            loc_a, table_a, file_a, series_a = columns[i]
+            loc_b, table_b, file_b, series_b = columns[j]
+            if table_a != table_b and (
+                file_a.endswith(".xlsx") or file_b.endswith(".xlsx")
+            ):
+                # Supplementary workbook sheets commonly reuse inputs/derived views across sheets.
+                continue
             hit = _check_pair(
-                columns[i][1],
-                columns[j][1],
-                loc_a=columns[i][0],
-                loc_b=columns[j][0],
+                series_a,
+                series_b,
+                loc_a=loc_a,
+                loc_b=loc_b,
                 total_pairs=max(1, total_pairs),
+                # Cross-table copies may be shared inputs or derived analysis views;
+                # only same-table exact duplicates are auto-verified.
+                force_review=(table_a != table_b),
             )
             if hit is not None:
                 findings.append(hit)

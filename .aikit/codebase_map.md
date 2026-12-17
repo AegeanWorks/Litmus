@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `27`
-- **Total Classes**: `19`
-- **Total Top-Level Functions**: `110`
-- **Total Class Methods**: `46`
-- **Total Source Lines**: `6092`
+- **Total Python Modules**: `31`
+- **Total Classes**: `27`
+- **Total Top-Level Functions**: `127`
+- **Total Class Methods**: `69`
+- **Total Source Lines**: `7321`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`27` module(s))
+- **Indexed**: python (`31` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `252` lines
+**Size**: `259` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -95,11 +95,13 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `163` lines
+**Size**: `226` lines
 
 **Functions:**
+- `def _is_index_header(name)`
+- `def _is_sequential_index(series)`
 - `def _column_is_nontrivial(col)`
-- `def _check_pair(col_a, col_b, *, loc_a, loc_b, total_pairs)`
+- `def _check_pair(col_a, col_b, *, loc_a, loc_b, total_pairs, force_review)`
 - `def detect_duplicate_blocks(tables)` - *Compare all numeric columns within and across tables for copy-paste blocks.*
 
 ---
@@ -125,7 +127,7 @@
 ### [`src/litmus/detectors/prng.py`](src/litmus/detectors/prng.py)
 > *PRNG / seed forensics detector for undisclosed synthetic data tables.*
 
-**Size**: `387` lines
+**Size**: `406` lines
 
 **Classes:**
 - `class PrngMatch` - *Internal representation of a matched PRNG stream window.*
@@ -133,20 +135,21 @@
 **Functions:**
 - `def default_seed_bank(compact)` - *Return deterministic ordered seed bank.*
 - `def _generate_stream(family, distribution, seed, length)` - *Generate a deterministic float64 PRNG stream for the given family and seed.*
+- `def _cached_stream(family, distribution, seed, length)`
 - `def _prepare_ordering_target(target_vec, scale)` - *Precompute target array, mean, centered deviations, and sum of squares.*
 - `def _check_grid_tolerance(diff, rmode)` - *Return (matches, max_abs_error) for scaled residuals under nearest or floor.*
 - `def _refine_minimax_affine(win, target_arr, scale, rmode)` - *Solve 2-variable L-infinity minimax fit when OLS is near-feasible.*
 - `def _find_window_matches_vectorized(stream, target_arr, mean_x, dx, ss_x, scale, *, family, distribution, seed, ordering_name, max_offset, max_matches)` - *Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check.*
 - `def _compute_log10_fp(n, k_cells, *, ordering, s_eff_floor)`
 - `def detect_prng_in_series(values, *, seeds, stream_length, families, distributions, check_sorted, location, table_caption, surrounding_text, paper_text)` - *Audit a numeric series for exact affine+rounded match to a seeded PRNG stream.*
-- `def detect_prng_in_table(table, *, paper_text, seeds, stream_length)` - *Scan all numeric columns of a PaperTable for undisclosed PRNG streams.*
+- `def detect_prng_in_table(table, *, paper_text, seeds, stream_length, max_values)` - *Scan numeric columns of a simple PaperTable for undisclosed PRNG streams.*
 
 ---
 
 ### [`src/litmus/detectors/statcheck.py`](src/litmus/detectors/statcheck.py)
 > *Rounding-aware p-value / test-statistic recalculation (statcheck) detector.*
 
-**Size**: `156` lines
+**Size**: `158` lines
 
 **Functions:**
 - `def _recompute_p_values(stat_type, stat_val, df1, df2, one_tailed_allowed)`
@@ -170,7 +173,7 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `332` lines
+**Size**: `404` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -195,6 +198,8 @@
 - `def _normalize_openalex_work(item)`
 - `def search_openalex_oa(cache, *, year, per_page, search_query)` - *Search OpenAlex open-access works and normalize into sweep record format.*
 - `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes)` - *Safely extract tabular supplementary files (.csv, .tsv, .xlsx) from a ZIP archive.*
+- `def direct_suppl_url(doi, href)` - *Map a JATS supplementary-material href to a PLOS or Springer Nature direct URL.*
+- `def fetch_direct_suppl_tables(cache, doi, hrefs, extract_dir, *, max_file_bytes)` - *Fetch publisher-hosted supplementary tables directly from JATS hrefs.*
 
 ---
 
@@ -216,7 +221,7 @@
 ### [`src/litmus/jats.py`](src/litmus/jats.py)
 > *JATS full-text XML parser for tables, bibliography citations, stat claims, and suppl links.*
 
-**Size**: `645` lines
+**Size**: `702` lines
 
 **Functions:**
 - `def _local_name(tag)`
@@ -225,7 +230,9 @@
 - `def _text_content(elem)`
 - `def _normalize_num(raw)`
 - `def _normalize_p_op(op)`
-- `def _extract_row_cells(tr)` - *Extract cell text from a <tr>, expanding positive colspan, and note if all cells are <th>.*
+- `def _parse_span(raw, *, max_span)`
+- `def _iter_cell_children(tr)`
+- `def _extract_section_rows(tr_elements)` - *Build a row grid for a sequence of <tr>, honoring rowspan and colspan.*
 - `def _extract_single_table(table_el, *, table_id, source_file, source_sha256, caption, surrounding_text)`
 - `def extract_jats_tables(xml_bytes, source_file, source_sha256)` - *Extract structured PaperTable records from JATS <table-wrap> elements.*
 - `def extract_table_grim_triples(table)` - *Extract explicit mean ± SD (or mean (SD)) triples from columns headed by an integer n.*
@@ -245,7 +252,7 @@
 ### [`src/litmus/models.py`](src/litmus/models.py)
 > *Core immutable domain models for Litmus forensic audits.*
 
-**Size**: `115` lines
+**Size**: `116` lines
 
 **Classes:**
 - `class ConfidenceTier` - *Strict confidence tiering for forensic findings.*
@@ -263,9 +270,13 @@
 ### [`src/litmus/parse.py`](src/litmus/parse.py)
 > *Exact-decimal numeric parsing and CSV/TSV/XLSX table loaders.*
 
-**Size**: `161` lines
+**Size**: `301` lines
 
 **Functions:**
+- `def normalize_p_value(raw)` - *Normalize plain or scientific-notation p-values (e.g. '5.8 × 10⁻⁴') to a decimal string.*
+- `def is_summary_label(text)` - *Return True when a table cell label names a pooled/summary statistic.*
+- `def is_summary_row(row)` - *Return True when any non-numeric cell in a row names a summary statistic.*
+- `def is_auxiliary_header(name)` - *Return True for error/uncertainty or sweep-axis column names.*
 - `def parse_exact_number(raw, *, row, col, table_id, extraction_confidence)` - *Parse a raw string into an exact Decimal preserving trailing zeros.*
 - `def extract_numeric_column(table, col_index, *, extraction_confidence)` - *Extract all valid exact numbers from one column of a PaperTable.*
 - `def load_delimited_table(path, *, table_id, caption, surrounding_text)` - *Load a CSV or TSV supplementary file into an immutable PaperTable.*
@@ -288,9 +299,10 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `616` lines
+**Size**: `702` lines
 
 **Functions:**
+- `def _has_integer_scale_evidence(text)`
 - `def _extract_journal_and_year(record)`
 - `def _extract_authors(record)`
 - `def _close_http_error(exc)`
@@ -300,6 +312,8 @@
 - `def _fetch_suppl_tables(pmcid, cache, warnings)`
 - `def _audit_citations(citations, cache, max_citations, *, paper_title, paper_journal, paper_abstract)`
 - `def _audit_stat_claims(stat_claims)`
+- `def _table_row_context(table, row_idx)`
+- `def _audit_table_grim(tables)`
 - `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
 - `def _looks_like_epmc_query(query)`
 - `def _resolve_ncbi_term(query)`
@@ -313,11 +327,12 @@
 ### [`src/litmus/xthreads.py`](src/litmus/xthreads.py)
 > *@AegeanWorks X thread builder, weighted char counter, tone linter, and approval queue.*
 
-**Size**: `155` lines
+**Size**: `184` lines
 
 **Functions:**
 - `def weighted_x_length(text)` - *Compute X weighted character length (URLs = 23, CJK/non-BMP = 2, ASCII = 1).*
 - `def lint_thread_posts(posts, *, doi, author_surnames)` - *Return list of blocking editorial/policy violations (empty = pass).*
+- `def _shorten(text, limit)`
 - `def build_thread_posts(verdict)` - *Build a neutral, deterministic 4-post @AegeanWorks X thread from verdict.json.*
 - `def draft_thread_for_pack(pack_dir, *, author_surnames)` - *Generate thread.md and thread.status.json in `draft` state after linting.*
 - `def approve_thread(pack_dir, *, reviewer)` - *Transition a drafted thread to `approved` after re-validating lint rules.*
@@ -351,6 +366,57 @@
   - Method `.test_prng_detects_undisclosed_seed_42_and_skips_disclosed()`
   - Method `.test_duplicate_block_offset_and_trivial_exclusion()`
   - Method `.test_statcheck_impossible_and_gross_mismatch()`
+
+---
+
+### [`tests/test_direct_suppl.py`](tests/test_direct_suppl.py)
+> *Offline tests for direct PLOS / Springer Nature supplementary-table fetching.*
+
+**Size**: `118` lines
+
+**Classes:**
+- `class TestDirectSupplementFetching`
+  - Method `.test_direct_suppl_url_maps_plos_and_springer_nature()`
+  - Method `.test_ncbi_stub_audit_fetches_direct_plos_supplement_and_detects_prng()`
+
+**Functions:**
+- `def _prng_csv_bytes()`
+
+---
+
+### [`tests/test_false_positive_guards.py`](tests/test_false_positive_guards.py)
+> *Offline regression tests for false-positive guards in duplicate and statcheck detectors.*
+
+**Size**: `203` lines
+
+**Classes:**
+- `class TestDuplicateFalsePositiveGuards`
+  - Method `.test_sequential_index_columns_are_skipped()`
+  - Method `.test_dotted_index_header_is_skipped()`
+  - Method `.test_cross_table_identical_headers_downgrade_to_review()`
+  - Method `.test_within_table_identical_columns_still_verified()`
+  - Method `.test_cross_table_different_headers_also_downgrade_to_review()`
+  - Method `.test_xlsx_cross_sheet_copies_are_skipped()`
+  - Method `.test_error_and_axis_columns_are_skipped()`
+- `class TestThreadLengthGuard`
+  - Method `.test_long_location_is_shortened_to_fit_280_chars()`
+- `class TestStatcheckFloorGuard`
+  - Method `.test_tiny_p_reported_as_001_floor_downgrades_to_review()`
+  - Method `.test_false_significant_conclusion_is_still_verified()`
+
+---
+
+### [`tests/test_jats_rowspan_sem.py`](tests/test_jats_rowspan_sem.py)
+> *Offline tests for JATS rowspan/colspan alignment and pooled summary-row filtering.*
+
+**Size**: `274` lines
+
+**Classes:**
+- `class TestJatsRowspanAndSummaryRows`
+  - Method `.test_headers_and_rows_align_across_rowspan_and_colspan()`
+  - Method `.test_pooled_sem_and_mean_rows_are_filtered_from_duplicate_scan()`
+  - Method `.test_is_summary_label_and_row_detection()`
+  - Method `.test_grim_triple_extraction_skips_summary_rows()`
 
 ---
 
@@ -397,6 +463,28 @@
   - Method `.test_evidence_pack_reproduce_card_and_xthread_workflow()`
   - Method `.test_tone_linter_blocks_accusations_and_author_names()`
   - Method `.test_cli_audit_table_and_verify_end_to_end()`
+
+---
+
+### [`tests/test_precision_guards.py`](tests/test_precision_guards.py)
+> *Offline tests for GRIM granularity guards, scientific p-values, and XLSX layout detection.*
+
+**Size**: `158` lines
+
+**Classes:**
+- `class TestGrimGranularityGuards`
+  - Method `.test_continuous_prose_means_are_not_grim_audited()`
+  - Method `.test_score_prose_means_still_grim_audited()`
+  - Method `.test_continuous_table_column_is_not_grim_verified()`
+  - Method `.test_integer_consistent_table_column_confirms_isolated_impossibility()`
+- `class TestScientificPValueNormalization`
+  - Method `.test_normalizes_scientific_notation_forms()`
+  - Method `.test_scientific_p_value_is_not_flagged_as_impossible()`
+- `class TestXlsxMultiBlockDetection`
+  - Method `.test_multi_block_sheet_is_flagged_and_skipped_for_duplicate_scan()`
+
+**Functions:**
+- `def _audit_xml(xml, *, doi)`
 
 ---
 

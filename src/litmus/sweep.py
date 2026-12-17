@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import urllib.error
 import urllib.parse
@@ -25,6 +26,7 @@ from litmus.ingest import (
     extract_crossref_retractions,
     extract_tables_from_suppl_zip,
     fetch_crossref_work,
+    fetch_direct_suppl_tables,
     fetch_ncbi_pmc_xml,
     fetch_openalex_work,
     ncbi_pmc_xml_url,
@@ -38,6 +40,7 @@ from litmus.jats import (
     extract_jats_plain_text,
     extract_jats_stat_claims,
     extract_jats_tables,
+    extract_suppl_hrefs,
     extract_table_grim_triples,
 )
 from litmus.models import CitationRecord, ConfidenceTier, Finding, PaperDocument, PaperTable
@@ -66,6 +69,24 @@ _SUPPL_ERRORS = (
     RuntimeError,
     FileNotFoundError,
 )
+_ROW_INDEX_RE = re.compile(r":row(\d+)$")
+_INTEGER_SCALE_RE = re.compile(
+    r"\b(?:vas|visual\s+analog(?:ue)?\s+scale|likert|scores?|subscores?|points?|counts?|"
+    r"number\s+of|items?|episodes?|symptoms?|grades?|stages?|categories|"
+    r"correct\s+answers?|errors?|attempts?)\b",
+    re.IGNORECASE,
+)
+_CONTINUOUS_UNIT_RE = re.compile(
+    r"(?:\b(?:uIU|IU/mL|IU/L|mg/dL|mmol/L|µmol/L|umol/L|ng/mL|pg/mL|pmol|nmol|kg|cm|mm|mL|"
+    r"fold|years?|months?|weeks?|days?|hours?|minutes?|mmHg|rpm|Hz|nm)\b|°C|%)",
+    re.IGNORECASE,
+)
+
+
+def _has_integer_scale_evidence(text: str) -> bool:
+    if not text or _CONTINUOUS_UNIT_RE.search(text):
+        return False
+    return bool(_INTEGER_SCALE_RE.search(text))
 
 
 def _extract_journal_and_year(record: dict[str, Any]) -> tuple[str, int | None]:
@@ -269,6 +290,8 @@ def _audit_stat_claims(stat_claims: list[dict[str, Any]]) -> list[Finding]:
             if hit is not None:
                 findings.append(hit)
         elif kind == "mean_sd":
+            if not _has_integer_scale_evidence(str(claim.get("snippet") or "")):
+                continue
             n_val = claim.get("n")
             if not isinstance(n_val, int) or isinstance(n_val, bool) or n_val <= 0:
                 continue
@@ -282,6 +305,67 @@ def _audit_stat_claims(stat_claims: list[dict[str, Any]]) -> list[Finding]:
                 sd_raw,
                 n_val,
                 location=location,
+                n_explicit=True,
+            )
+            if grimmer_hit is not None:
+                findings.append(grimmer_hit)
+    return findings
+
+
+def _table_row_context(table: PaperTable, row_idx: int | None) -> list[str]:
+    parts = [table.caption]
+    if row_idx is None or row_idx < 0 or row_idx >= len(table.rows):
+        return parts
+    row = table.rows[row_idx]
+    if row:
+        parts.append(row[0])
+    if row_idx > 0:
+        prev = table.rows[row_idx - 1]
+        non_empty = [cell.strip() for cell in prev if cell.strip()]
+        if len(non_empty) > 1 and len(set(non_empty)) == 1:
+            parts.append(non_empty[0])
+    return parts
+
+
+def _audit_table_grim(tables: tuple[PaperTable, ...]) -> list[Finding]:
+    findings: list[Finding] = []
+    grouped: dict[tuple[str, str], list[tuple[PaperTable, dict[str, Any]]]] = {}
+    for table in tables:
+        for triple in extract_table_grim_triples(table):
+            column_key = str(triple["location"]).rsplit(":row", 1)[0]
+            grouped.setdefault((table.table_id, column_key), []).append((table, triple))
+
+    for items in grouped.values():
+        evaluated: list[tuple[PaperTable, dict[str, Any], Finding | None]] = []
+        for table, triple in items:
+            hit = check_grim(
+                str(triple["mean"]),
+                int(triple["n"]),
+                location=str(triple["location"]),
+                n_explicit=True,
+            )
+            evaluated.append((table, triple, hit))
+        consistent = sum(1 for _, _, hit in evaluated if hit is None)
+        impossible = len(evaluated) - consistent
+        column_confirms = (
+            len(evaluated) >= 3 and consistent >= 2 and consistent > impossible
+        )
+        for table, triple, grim_hit in evaluated:
+            row_match = _ROW_INDEX_RE.search(str(triple["location"]))
+            row_idx = int(row_match.group(1)) - 1 if row_match else None
+            keyword_confirms = any(
+                _has_integer_scale_evidence(part)
+                for part in _table_row_context(table, row_idx)
+            )
+            if not (column_confirms or keyword_confirms):
+                continue
+            if grim_hit is not None:
+                findings.append(grim_hit)
+            grimmer_hit = check_grimmer(
+                str(triple["mean"]),
+                str(triple["sd"]),
+                int(triple["n"]),
+                location=str(triple["location"]),
                 n_explicit=True,
             )
             if grimmer_hit is not None:
@@ -322,6 +406,7 @@ def audit_paper_from_epmc_record(
     jats_tables: tuple[PaperTable, ...] = ()
     citations: tuple[CitationRecord, ...] = ()
     stat_claims: list[dict[str, Any]] = []
+    suppl_hrefs: tuple[str, ...] = ()
     paper_text = abstract
     source_urls: list[str] = []
 
@@ -364,6 +449,7 @@ def audit_paper_from_epmc_record(
                 source_sha256=xml_sha,
             )
             citations = extract_jats_citations(xml_bytes)
+            suppl_hrefs = extract_suppl_hrefs(xml_bytes)
             stat_claims = extract_jats_stat_claims(xml_text)
             plain = extract_jats_plain_text(xml_text)
             if plain:
@@ -374,6 +460,17 @@ def audit_paper_from_epmc_record(
         encoded = urllib.parse.quote(pmcid, safe="")
         source_urls.append(f"{_EPMC_REST_BASE}/{encoded}/supplementaryFiles?includeInlineImage=n")
         suppl_tables = _fetch_suppl_tables(pmcid, cache, warnings)
+    if check_suppl and not suppl_tables and pmcid and suppl_hrefs:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            direct_tables, direct_urls, direct_warnings = fetch_direct_suppl_tables(
+                cache,
+                doi,
+                suppl_hrefs,
+                Path(tmp_dir),
+            )
+        suppl_tables = direct_tables
+        source_urls.extend(direct_urls)
+        warnings.extend(direct_warnings)
 
     all_tables = jats_tables + suppl_tables
     findings: list[Finding] = []
@@ -381,18 +478,7 @@ def audit_paper_from_epmc_record(
         findings.extend(detect_prng_in_table(table, paper_text=paper_text))
     if all_tables:
         findings.extend(detect_duplicate_blocks(all_tables))
-    for table in jats_tables:
-        for triple in extract_table_grim_triples(table):
-            n_val = int(triple["n"])
-            loc = str(triple["location"])
-            mean_raw = str(triple["mean"])
-            sd_raw = str(triple["sd"])
-            grim_hit = check_grim(mean_raw, n_val, location=loc, n_explicit=True)
-            if grim_hit is not None:
-                findings.append(grim_hit)
-            grimmer_hit = check_grimmer(mean_raw, sd_raw, n_val, location=loc, n_explicit=True)
-            if grimmer_hit is not None:
-                findings.append(grimmer_hit)
+    findings.extend(_audit_table_grim(jats_tables))
     findings.extend(_audit_stat_claims(stat_claims))
     findings.extend(
         _audit_citations(
