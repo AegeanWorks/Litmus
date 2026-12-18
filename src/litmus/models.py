@@ -73,6 +73,7 @@ class PaperImage:
     dhash: str
     block_size: int = 32
     identical_block_pairs: tuple[tuple[int, int, int, int], ...] = ()
+    block_fingerprints: tuple[tuple[str, int, int], ...] = ()
 
 
 @dataclass(frozen=True)

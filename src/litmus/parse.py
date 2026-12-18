@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import logging
 import math
 import re
 import struct
+import threading
 import xml.etree.ElementTree as ET
 import zipfile
 from decimal import Decimal, InvalidOperation
@@ -656,21 +659,50 @@ _PDF_MAX_TABLE_ROWS = 500
 _PDF_HEADER_LOOKBACK = 3
 
 
-def extract_pdf_pages(path: Path) -> list[str]:
-    """Extract per-page plain text from a PDF supplement using pypdf."""
+_PDF_LOG_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _quiet_pdf_logger():
+    """Silence pypdf's internal warning logger while extracting text (keeps stderr JSON clean)."""
+    logger = logging.getLogger("pypdf")
+    with _PDF_LOG_LOCK:
+        previous_level = logger.level
+        logger.setLevel(logging.ERROR)
+        try:
+            yield
+        finally:
+            logger.setLevel(previous_level)
+
+
+def _read_pdf_pages(path: Path, *, layout: bool) -> list[str]:
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     try:
-        reader = PdfReader(str(path))
-        if reader.is_encrypted:
-            raise ValueError(f"Encrypted PDF supplement is not supported: {path.name}")
-        pages: list[str] = []
-        for page in reader.pages:
-            pages.append(page.extract_text() or "")
+        with _quiet_pdf_logger():
+            reader = PdfReader(str(path))
+            if reader.is_encrypted:
+                raise ValueError(f"Encrypted PDF supplement is not supported: {path.name}")
+            pages: list[str] = []
+            for page in reader.pages:
+                if layout:
+                    pages.append(page.extract_text(extraction_mode="layout") or "")
+                else:
+                    pages.append(page.extract_text() or "")
     except (OSError, ValueError, KeyError, TypeError, PdfReadError) as exc:
         raise ValueError(f"Unsupported PDF supplement {path.name}: {exc}") from exc
     return pages
+
+
+def extract_pdf_pages(path: Path) -> list[str]:
+    """Extract per-page plain text from a PDF supplement using pypdf."""
+    return _read_pdf_pages(path, layout=False)
+
+
+def extract_pdf_layout_pages(path: Path) -> list[str]:
+    """Extract per-page layout-preserving text (coordinate-based column spacing) using pypdf."""
+    return _read_pdf_pages(path, layout=True)
 
 
 def _split_pdf_fields(line: str) -> list[str]:
@@ -710,66 +742,106 @@ def _pdf_header_for_run(lines: list[str], start: int, width: int, table_index: i
     return tuple(f"col_{idx}" for idx in range(1, width + 1))
 
 
+def _pdf_tables_from_page_lines(
+    *,
+    path: Path,
+    file_hash: str,
+    page_num: int,
+    page_text: str,
+    caption: str,
+    surrounding_text: str,
+) -> list[PaperTable]:
+    lines = [line.strip() for line in page_text.splitlines() if line.strip()]
+    tables: list[PaperTable] = []
+    pos = 0
+    table_idx = 0
+    while pos < len(lines):
+        fields = _split_pdf_fields(lines[pos])
+        mask = _pdf_numeric_mask(fields)
+        if len(fields) < 2 or len(mask) != len(fields) or sum(mask) < 1:
+            pos += 1
+            continue
+        run: list[list[str]] = [fields]
+        cursor = pos + 1
+        while cursor < len(lines) and len(run) < _PDF_MAX_TABLE_ROWS:
+            next_fields = _split_pdf_fields(lines[cursor])
+            if len(next_fields) != len(fields):
+                break
+            if _pdf_numeric_mask(next_fields) != mask:
+                break
+            run.append(next_fields)
+            cursor += 1
+        if len(run) < _PDF_MIN_TABLE_ROWS:
+            pos += 1
+            continue
+        table_idx += 1
+        headers = _pdf_header_for_run(lines, pos, len(fields), table_idx)
+        table_caption = f"PDF {path.name} page {page_num}"
+        if pos > 0:
+            context_parts: list[str] = []
+            for context_line in lines[max(0, pos - 2) : pos]:
+                cleaned = " ".join(context_line.split())[:160]
+                if cleaned and cleaned not in context_parts:
+                    context_parts.append(cleaned)
+            if context_parts:
+                table_caption = f"{table_caption} | {' | '.join(context_parts)}"
+        if caption:
+            table_caption = f"{caption} | {table_caption}"
+        tables.append(
+            PaperTable(
+                table_id=f"{path.stem}:p{page_num}:t{table_idx}",
+                source_file=path.name,
+                source_sha256=file_hash,
+                headers=headers,
+                rows=tuple(tuple(row) for row in run),
+                caption=table_caption,
+                surrounding_text=surrounding_text,
+                sheet_name=f"p{page_num}",
+            )
+        )
+        pos = cursor
+    return tables
+
+
 def load_pdf_tables(
     path: Path,
     *,
     pages: list[str] | None = None,
+    layout_pages: list[str] | None = None,
     caption: str = "",
     surrounding_text: str = "",
 ) -> tuple[PaperTable, ...]:
-    """Reconstruct consistent numeric table runs from PDF supplement pages."""
+    """Reconstruct numeric table runs from PDF pages, preferring coordinate-spaced layout text."""
     file_hash = sha256_file(path)
     page_texts = pages if pages is not None else extract_pdf_pages(path)
+    if layout_pages is None:
+        try:
+            layout_pages = extract_pdf_layout_pages(path)
+        except ValueError:
+            layout_pages = []
     tables: list[PaperTable] = []
-    for page_num, page_text in enumerate(page_texts, start=1):
-        lines = [line.strip() for line in page_text.splitlines() if line.strip()]
-        pos = 0
-        table_idx = 0
-        while pos < len(lines):
-            fields = _split_pdf_fields(lines[pos])
-            mask = _pdf_numeric_mask(fields)
-            if len(fields) < 2 or len(mask) != len(fields) or sum(mask) < 1:
-                pos += 1
-                continue
-            run: list[list[str]] = [fields]
-            cursor = pos + 1
-            while cursor < len(lines) and len(run) < _PDF_MAX_TABLE_ROWS:
-                next_fields = _split_pdf_fields(lines[cursor])
-                if len(next_fields) != len(fields):
-                    break
-                if _pdf_numeric_mask(next_fields) != mask:
-                    break
-                run.append(next_fields)
-                cursor += 1
-            if len(run) < _PDF_MIN_TABLE_ROWS:
-                pos += 1
-                continue
-            table_idx += 1
-            headers = _pdf_header_for_run(lines, pos, len(fields), table_idx)
-            table_caption = f"PDF {path.name} page {page_num}"
-            if pos > 0:
-                context_parts: list[str] = []
-                for context_line in lines[max(0, pos - 2) : pos]:
-                    cleaned = " ".join(context_line.split())[:160]
-                    if cleaned and cleaned not in context_parts:
-                        context_parts.append(cleaned)
-                if context_parts:
-                    table_caption = f"{table_caption} | {' | '.join(context_parts)}"
-            if caption:
-                table_caption = f"{caption} | {table_caption}"
-            tables.append(
-                PaperTable(
-                    table_id=f"{path.stem}:p{page_num}:t{table_idx}",
-                    source_file=path.name,
-                    source_sha256=file_hash,
-                    headers=headers,
-                    rows=tuple(tuple(row) for row in run),
-                    caption=table_caption,
-                    surrounding_text=surrounding_text,
-                    sheet_name=f"p{page_num}",
-                )
+    for page_idx, page_text in enumerate(page_texts):
+        page_num = page_idx + 1
+        page_tables: list[PaperTable] = []
+        if page_idx < len(layout_pages) and layout_pages[page_idx].strip():
+            page_tables = _pdf_tables_from_page_lines(
+                path=path,
+                file_hash=file_hash,
+                page_num=page_num,
+                page_text=layout_pages[page_idx],
+                caption=caption,
+                surrounding_text=surrounding_text,
             )
-            pos = cursor
+        if not page_tables:
+            page_tables = _pdf_tables_from_page_lines(
+                path=path,
+                file_hash=file_hash,
+                page_num=page_num,
+                page_text=page_text,
+                caption=caption,
+                surrounding_text=surrounding_text,
+            )
+        tables.extend(page_tables)
     return tuple(tables)
 
 

@@ -95,21 +95,28 @@ GRIM + GRIMMER count as one class).
 - **Legacy Excel:** `.xls` supplements are parsed with `xlrd` (legacy BIFF workbooks) and fall back
   to tab/comma UTF-8 text when a `.xls` file is actually a text export.
 - **PDF supplements:** publisher-hosted `.pdf` supplements (and PDFs inside supplementary ZIPs) are
-  read with `pypdf`. Per-page text is scanned for APA test statistics and `mean ± SD (n = ...)`
-  claims with `PDF <file>:p<page>:` locations, and consistent numeric line runs (>=10 rows) are
-  reconstructed into `PaperTable`s for PRNG and duplicate scans; PDF tables with explicit `N =`
-  headers are also GRIM/GRIMMER-checked.
+  read with `pypdf`. Per-page plain text is scanned for APA test statistics and `mean ± SD (n = ...)`
+  claims with `PDF <file>:p<page>:` locations. Consistent numeric line runs (>=10 rows) are
+  reconstructed into `PaperTable`s for PRNG and duplicate scans, preferring coordinate-derived
+  layout text (`extraction_mode="layout"`) so multi-word header cells such as `Concentration (mg/mL)`
+  stay aligned, with plain-text fallback when layout extraction fails or finds no table; PDF tables
+  with explicit `N =` headers are also GRIM/GRIMMER-checked. pypdf's internal warning logger is
+  silenced during extraction so `--progress` stderr remains valid JSONL.
 - **Image forensics (`--check-images`):** direct supplementary images (`.png`, `.jpg`, `.tif`,
   `.bmp`, `.gif`) from PLOS/Springer JATS hrefs and images embedded inside supplementary ZIPs
   (Europe PMC and direct `.zip` downloads) are fingerprinted with Pillow. Byte-identical
   (`IMAGE_IDENTICAL_BYTES`) and pixel-identical (`IMAGE_IDENTICAL_PIXELS`) images are
-  `VERIFIED_ANOMALY`; near-duplicate dHash matches and within-image identical 32x32 grayscale block
-  pairs are conservative `NEEDS_HUMAN_REVIEW` findings. Default off to avoid downloading large
-  figure files.
+  `VERIFIED_ANOMALY`; near-duplicate dHash matches are `NEEDS_HUMAN_REVIEW`. Within-image clone
+  detection scans overlapping 32x32 grayscale blocks on a 16px stride (up to 16MP/60k fingerprints),
+  so shifted duplicate regions become `IMAGE_BLOCK_DUPLICATE` review findings, and two non-identical
+  images sharing >=3 identical block fingerprints become `IMAGE_CROSS_BLOCK_DUPLICATE` review
+  findings. Default off to avoid downloading large figure files.
 - **Cross-sheet duplicates:** identical/offset/affine numeric columns across different worksheets of
   the same `.xlsx` workbook now surface as `NEEDS_HUMAN_REVIEW` (never auto-verified), deduplicated so
   one shared series reported on many sheets produces one finding instead of every pairwise
-  combination.
+  combination. Cross-table comparisons involving PDF tables that still have generic `col_*` headers
+  are skipped because shared correlation-matrix prefixes cannot be column-aligned across documents;
+  same-table comparisons and PDF tables with recovered headers still compare normally.
 
 Example `jobs.json`:
 ```json
@@ -154,7 +161,7 @@ litmus/
 │       ├── __init__.py       <- Package version
 │       ├── models.py         <- Frozen DTOs (ParsedNumber, PaperTable, PaperImage, Finding, ConfidenceTier)
 │       ├── io_utils.py       <- Atomic writes (temp+fsync+replace), SHA-256, canonical JSON
-│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/XLS/DOCX/PDF loader (panel-splitting, PDF numeric runs)
+│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/XLS/DOCX/PDF loader (panel-splitting, layout-coordinate PDF numeric runs)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
 │       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer tables/PDFs/images
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
@@ -165,10 +172,10 @@ litmus/
 │       │   ├── __init__.py   <- Detector exports
 │       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib, R MT19937), chunked 1536-value windows & seed ceilings
 │       │   ├── grim.py       <- Exact Fraction GRIM, % GRIM, and GRIMMER with SE/variance rescues
-│       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx guards
+│       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx/PDF guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   ├── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
-│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, and within-image block duplicates
+│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping within-image & cross-image block clones
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue

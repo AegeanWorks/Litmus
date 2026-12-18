@@ -232,13 +232,15 @@ def _check_pair(
 
 def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
     """Compare all numeric columns within and across tables for copy-paste blocks."""
-    columns: list[tuple[str, str, str, str, tuple[ParsedNumber, ...]]] = []
+    columns: list[tuple[str, str, str, str, tuple[ParsedNumber, ...], bool]] = []
     for table in tables:
         if table.multi_block:
             continue
+        is_pdf = table.source_file.lower().endswith(".pdf")
         num_cols = max((len(r) for r in table.rows), default=0)
         for col_idx in range(num_cols):
             col_name = table.headers[col_idx] if col_idx < len(table.headers) else f"col_{col_idx}"
+            generic_pdf_column = is_pdf and col_name.strip().lower().startswith("col_")
             if (
                 is_summary_label(col_name)
                 or _is_index_header(col_name)
@@ -260,6 +262,7 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
                     table.source_file.lower(),
                     table.sheet_name,
                     series,
+                    generic_pdf_column,
                 )
             )
 
@@ -268,8 +271,12 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
     seen_cross: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
     for i in range(len(columns)):
         for j in range(i + 1, len(columns)):
-            loc_a, table_a, _file_a, _sheet_a, series_a = columns[i]
-            loc_b, table_b, _file_b, _sheet_b, series_b = columns[j]
+            loc_a, table_a, _file_a, _sheet_a, series_a, generic_pdf_a = columns[i]
+            loc_b, table_b, _file_b, _sheet_b, series_b, generic_pdf_b = columns[j]
+            if table_a != table_b and (generic_pdf_a or generic_pdf_b):
+                # PDF columns without recovered headers (col_1, col_2, ...) cannot be aligned
+                # across tables; shared prefixes are common in correlation matrices.
+                continue
             hit = _check_pair(
                 series_a,
                 series_b,

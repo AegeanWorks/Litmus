@@ -8,9 +8,13 @@ import io
 from litmus.models import ConfidenceTier, Finding, PaperImage
 
 IMAGE_BLOCK_SIZE = 32
+BLOCK_SCAN_STRIDE = 16
 MIN_IMAGE_SIDE = 64
 MIN_BLOCK_RANGE = 16
 MAX_BLOCK_PAIRS = 8
+CROSS_BLOCK_MIN_PAIRS = 3
+MAX_BLOCK_SCAN_PIXELS = 16_000_000
+MAX_BLOCK_FINGERPRINTS = 60_000
 NEAR_DUP_MAX_DISTANCE = 2
 _BLOCK_DUPLICATE_MIN_PAIRS = 2
 
@@ -48,21 +52,38 @@ def _dhash_distance(a_hex: str, b_hex: str) -> int:
         return 64
 
 
-def _duplicate_block_pairs(gray) -> tuple[tuple[int, int, int, int], ...]:
-    """Find exact identical non-overlapping grayscale block pairs within one image."""
+def _scan_block_fingerprints(gray) -> tuple[tuple[str, int, int], ...]:
+    """Scan overlapping 32x32 grayscale blocks on a 16px stride and hash distinctive ones."""
+    import numpy as np
+
     width, height = gray.size
     block = IMAGE_BLOCK_SIZE
     if width < MIN_IMAGE_SIDE or height < MIN_IMAGE_SIDE:
         return ()
-    data = gray.tobytes()
-    groups: dict[bytes, list[tuple[int, int]]] = {}
-    for y in range(0, height - block + 1, block):
-        for x in range(0, width - block + 1, block):
-            rows = [data[(y + dy) * width + x : (y + dy) * width + x + block] for dy in range(block)]
-            pixels = b"".join(rows)
-            if max(pixels) - min(pixels) < MIN_BLOCK_RANGE:
+    if width * height > MAX_BLOCK_SCAN_PIXELS:
+        return ()
+    arr = np.asarray(gray, dtype=np.uint8)
+    fingerprints: list[tuple[str, int, int]] = []
+    for y in range(0, height - block + 1, BLOCK_SCAN_STRIDE):
+        for x in range(0, width - block + 1, BLOCK_SCAN_STRIDE):
+            patch = arr[y : y + block, x : x + block]
+            if int(patch.max()) - int(patch.min()) < MIN_BLOCK_RANGE:
                 continue
-            groups.setdefault(pixels, []).append((x, y))
+            digest = hashlib.blake2b(patch.tobytes(), digest_size=16).hexdigest()
+            fingerprints.append((digest, x, y))
+            if len(fingerprints) >= MAX_BLOCK_FINGERPRINTS:
+                return tuple(fingerprints)
+    return tuple(fingerprints)
+
+
+def _duplicate_block_pairs(
+    fingerprints: tuple[tuple[str, int, int], ...],
+) -> tuple[tuple[int, int, int, int], ...]:
+    """Find identical block pairs at non-overlapping positions within one image."""
+    block = IMAGE_BLOCK_SIZE
+    groups: dict[str, list[tuple[int, int]]] = {}
+    for digest, x, y in fingerprints:
+        groups.setdefault(digest, []).append((x, y))
     pairs: list[tuple[int, int, int, int]] = []
     for positions in groups.values():
         if len(positions) < 2:
@@ -71,9 +92,30 @@ def _duplicate_block_pairs(gray) -> tuple[tuple[int, int, int, int], ...]:
             for j in range(i + 1, len(positions)):
                 x1, y1 = positions[i]
                 x2, y2 = positions[j]
+                if abs(x1 - x2) < block and abs(y1 - y2) < block:
+                    continue
                 pairs.append((x1, y1, x2, y2))
                 if len(pairs) >= MAX_BLOCK_PAIRS:
                     return tuple(pairs)
+    return tuple(pairs)
+
+
+def _cross_block_pairs(
+    a: PaperImage,
+    b: PaperImage,
+) -> tuple[tuple[int, int, int, int], ...]:
+    """Find identical block fingerprints shared between two different images."""
+    if not a.block_fingerprints or not b.block_fingerprints:
+        return ()
+    lookup: dict[str, list[tuple[int, int]]] = {}
+    for digest, x, y in b.block_fingerprints:
+        lookup.setdefault(digest, []).append((x, y))
+    pairs: list[tuple[int, int, int, int]] = []
+    for digest, ax, ay in a.block_fingerprints:
+        for bx, by in lookup.get(digest, ()):
+            pairs.append((ax, ay, bx, by))
+            if len(pairs) >= MAX_BLOCK_PAIRS:
+                return tuple(pairs)
     return tuple(pairs)
 
 
@@ -90,6 +132,7 @@ def build_paper_image(
     pixel_sha = hashlib.sha256(
         f"{width}x{height}:".encode("ascii") + rgb.tobytes()
     ).hexdigest()
+    fingerprints = _scan_block_fingerprints(gray)
     return PaperImage(
         image_id=image_id,
         source_file=source_file,
@@ -99,7 +142,8 @@ def build_paper_image(
         pixel_sha256=pixel_sha,
         dhash=_dhash(gray),
         block_size=IMAGE_BLOCK_SIZE,
-        identical_block_pairs=_duplicate_block_pairs(gray),
+        identical_block_pairs=_duplicate_block_pairs(fingerprints),
+        block_fingerprints=fingerprints,
     )
 
 
@@ -112,13 +156,14 @@ def _pair_finding(
     summary: str,
     proof: dict[str, object],
     reported: tuple[str, ...],
+    location_suffix: str = "",
 ) -> Finding:
     return Finding(
         detector="IMAGE_FORENSICS",
         code=code,
         tier=tier,
         summary=summary,
-        location=f"{a.image_id} <-> {b.image_id}",
+        location=f"{a.image_id} <-> {b.image_id}{location_suffix}",
         log10_fp=None,
         reported_values=reported,
         proof=proof,
@@ -200,6 +245,34 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
                         reported=(a.dhash, b.dhash),
                     )
                 )
+                continue
+            cross_pairs = _cross_block_pairs(a, b)
+            if len(cross_pairs) >= CROSS_BLOCK_MIN_PAIRS:
+                findings.append(
+                    _pair_finding(
+                        a,
+                        b,
+                        code="IMAGE_CROSS_BLOCK_DUPLICATE",
+                        tier=ConfidenceTier.NEEDS_HUMAN_REVIEW,
+                        summary=(
+                            f"Supplementary images {a.image_id} and {b.image_id} share "
+                            f"{len(cross_pairs)} identical {a.block_size}x{a.block_size} grayscale "
+                            "block fingerprints (possible shared or copied panel region)."
+                        ),
+                        proof={
+                            **base_proof,
+                            "width_b": b.width,
+                            "height_b": b.height,
+                            "block_size": a.block_size,
+                            "scan_stride": BLOCK_SCAN_STRIDE,
+                            "block_pairs": [list(pair) for pair in cross_pairs],
+                        },
+                        reported=tuple(
+                            f"({p[0]},{p[1]})=({p[2]},{p[3]})" for p in cross_pairs[:4]
+                        ),
+                        location_suffix=":blocks",
+                    )
+                )
     for image in images:
         pairs = image.identical_block_pairs
         if len(pairs) < _BLOCK_DUPLICATE_MIN_PAIRS:
@@ -211,7 +284,8 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
                 tier=ConfidenceTier.NEEDS_HUMAN_REVIEW,
                 summary=(
                     f"Image {image.image_id} contains {len(pairs)} identical non-overlapping "
-                    f"{image.block_size}x{image.block_size} grayscale block pairs."
+                    f"{image.block_size}x{image.block_size} grayscale block pairs "
+                    f"(overlapping-window scan, stride {BLOCK_SCAN_STRIDE}px)."
                 ),
                 location=f"{image.image_id}:blocks",
                 log10_fp=None,
@@ -220,6 +294,7 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
                     "image_sha256": image.source_sha256,
                     "pixel_sha256": image.pixel_sha256,
                     "block_size": image.block_size,
+                    "scan_stride": BLOCK_SCAN_STRIDE,
                     "block_pairs": [list(pair) for pair in pairs],
                 },
                 public_eligible=False,

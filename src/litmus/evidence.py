@@ -678,6 +678,36 @@ def _verify_image(code: str, proof: dict) -> bool:
             if item not in seen:
                 seen.append(item)
         return len(seen) >= 2
+    if code == "IMAGE_CROSS_BLOCK_DUPLICATE":
+        pa = str(proof.get("image_a_sha256", ""))
+        pb = str(proof.get("image_b_sha256", ""))
+        name_a = str(proof.get("image_a_name", ""))
+        name_b = str(proof.get("image_b_name", ""))
+        if (
+            len(pa) != 64
+            or len(pb) != 64
+            or pa == pb
+            or not name_a
+            or not name_b
+            or name_a == name_b
+        ):
+            return False
+        pairs = proof.get("block_pairs")
+        if not isinstance(pairs, list) or len(pairs) < 3:
+            return False
+        block = int(proof.get("block_size", 0))
+        if block <= 0:
+            return False
+        seen_cross = []
+        for pair in pairs:
+            if not isinstance(pair, list) or len(pair) != 4:
+                return False
+            coords = tuple(int(v) for v in pair)
+            if any(coord < 0 for coord in coords):
+                return False
+            if coords not in seen_cross:
+                seen_cross.append(coords)
+        return len(seen_cross) >= 3
     return False
 
 
@@ -704,7 +734,13 @@ def main() -> int:
         verified = _verify_statcheck_mismatch(proof)
     elif DETECTOR == "DUPLICATE_BLOCK" and CODE in ("DUP_IDENTICAL", "DUP_OFFSET", "DUP_AFFINE"):
         verified = _verify_duplicate(proof)
-    elif DETECTOR == "IMAGE_FORENSICS" and CODE in ("IMAGE_IDENTICAL_BYTES", "IMAGE_IDENTICAL_PIXELS", "IMAGE_NEAR_DUPLICATE", "IMAGE_BLOCK_DUPLICATE"):
+    elif DETECTOR == "IMAGE_FORENSICS" and CODE in (
+        "IMAGE_IDENTICAL_BYTES",
+        "IMAGE_IDENTICAL_PIXELS",
+        "IMAGE_NEAR_DUPLICATE",
+        "IMAGE_BLOCK_DUPLICATE",
+        "IMAGE_CROSS_BLOCK_DUPLICATE",
+    ):
         verified = _verify_image(CODE, proof)
     elif DETECTOR == "CITATIONS" and CODE in ("RETRACTED_CITED", "RETRACTED_CITED_IN_META_STUDY"):
         verified = _verify_citations_retracted(proof)

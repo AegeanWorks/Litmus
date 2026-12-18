@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `39`
-- **Total Classes**: `47`
-- **Total Top-Level Functions**: `194`
-- **Total Class Methods**: `127`
-- **Total Source Lines**: `11871`
+- **Total Python Modules**: `40`
+- **Total Classes**: `50`
+- **Total Top-Level Functions**: `204`
+- **Total Class Methods**: `133`
+- **Total Source Lines**: `12325`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`39` module(s))
+- **Indexed**: python (`40` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -97,7 +97,7 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `297` lines
+**Size**: `304` lines
 
 **Functions:**
 - `def _is_index_header(name)`
@@ -132,15 +132,17 @@
 ### [`src/litmus/detectors/images.py`](src/litmus/detectors/images.py)
 > *Conservative duplicate-image and duplicated-block forensics using Pillow.*
 
-**Size**: `228` lines
+**Size**: `303` lines
 
 **Functions:**
 - `def _decode_image(data)`
 - `def _dhash(gray)`
 - `def _dhash_distance(a_hex, b_hex)`
-- `def _duplicate_block_pairs(gray)` - *Find exact identical non-overlapping grayscale block pairs within one image.*
+- `def _scan_block_fingerprints(gray)` - *Scan overlapping 32x32 grayscale blocks on a 16px stride and hash distinctive ones.*
+- `def _duplicate_block_pairs(fingerprints)` - *Find identical block pairs at non-overlapping positions within one image.*
+- `def _cross_block_pairs(a, b)` - *Find identical block fingerprints shared between two different images.*
 - `def build_paper_image(*, image_id, source_file, source_sha256, data)` - *Decode image bytes into a deterministic fingerprint record.*
-- `def _pair_finding(a, b, *, code, tier, summary, proof, reported)`
+- `def _pair_finding(a, b, *, code, tier, summary, proof, reported, location_suffix)`
 - `def detect_image_anomalies(images)` - *Flag byte/pixel-identical, perceptually near-duplicate, and block-duplicated images.*
 
 ---
@@ -185,7 +187,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `880` lines
+**Size**: `916` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -288,7 +290,7 @@
 ### [`src/litmus/models.py`](src/litmus/models.py)
 > *Core immutable domain models for Litmus forensic audits.*
 
-**Size**: `131` lines
+**Size**: `132` lines
 
 **Classes:**
 - `class ConfidenceTier` - *Strict confidence tiering for forensic findings.*
@@ -307,7 +309,7 @@
 ### [`src/litmus/parse.py`](src/litmus/parse.py)
 > *Exact-decimal numeric parsing and CSV/TSV/XLSX/XLS/DOCX/PDF table loaders.*
 
-**Size**: `819` lines
+**Size**: `891` lines
 
 **Functions:**
 - `def normalize_p_value(raw)` - *Normalize plain or scientific-notation p-values (e.g. '5.8 × 10⁻⁴') to a decimal string.*
@@ -327,12 +329,16 @@
 - `def load_xls_tables(path, *, caption, surrounding_text)` - *Load legacy Excel .xls worksheets via xlrd, falling back to delimited UTF-8 text.*
 - `def _docx_cell_text(cell)`
 - `def load_docx_tables(path, *, caption, surrounding_text, max_xml_bytes)` - *Extract tables from a Word .docx supplement using only the standard library.*
+- `def _quiet_pdf_logger()` - *Silence pypdf's internal warning logger while extracting text (keeps stderr JSON clean).*
+- `def _read_pdf_pages(path, *, layout)`
 - `def extract_pdf_pages(path)` - *Extract per-page plain text from a PDF supplement using pypdf.*
+- `def extract_pdf_layout_pages(path)` - *Extract per-page layout-preserving text (coordinate-based column spacing) using pypdf.*
 - `def _split_pdf_fields(line)`
 - `def _is_pdf_numeric_field(cell)`
 - `def _pdf_numeric_mask(fields)`
 - `def _pdf_header_for_run(lines, start, width, table_index)`
-- `def load_pdf_tables(path, *, pages, caption, surrounding_text)` - *Reconstruct consistent numeric table runs from PDF supplement pages.*
+- `def _pdf_tables_from_page_lines(*, path, file_hash, page_num, page_text, caption, surrounding_text)`
+- `def load_pdf_tables(path, *, pages, layout_pages, caption, surrounding_text)` - *Reconstruct numeric table runs from PDF pages, preferring coordinate-spaced layout text.*
 - `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx, .pdf).*
 
 ---
@@ -666,6 +672,30 @@
 - `def _gradient_image(width, height)`
 - `def _jats_with_href(href, doi)`
 - `def _prng_csv_table_lines(count)`
+
+---
+
+### [`tests/test_v11_layout_and_clones.py`](tests/test_v11_layout_and_clones.py)
+> *Offline tests for v11: coordinate-spaced PDF table headers and overlapping/cross-image block clones.*
+
+**Size**: `263` lines
+
+**Classes:**
+- `class TestPdfLayoutCoordinateTables`
+  - Method `.test_layout_text_recovers_multi_word_header_columns()`
+  - Method `.test_layout_extraction_failure_falls_back_to_plain_text()`
+- `class TestGenericPdfDuplicateGuard`
+  - Method `.test_generic_pdf_headers_skip_cross_table_but_keep_real_headers()`
+- `class TestImageCloneDetection`
+  - Method `.test_overlapping_window_detects_shifted_clone()`
+  - Method `.test_cross_image_shared_region_detected_and_verified()`
+  - Method `.test_unrelated_noise_images_produce_no_image_clone_findings()`
+
+**Functions:**
+- `def _make_positioned_pdf(rows)` - *Build a PDF where each cell is placed by an absolute text matrix (Tm).*
+- `def _positioned_table_pdf()`
+- `def _png_bytes(arr)`
+- `def _paper()`
 
 ---
 
