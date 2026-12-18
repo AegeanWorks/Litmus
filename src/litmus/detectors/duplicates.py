@@ -31,6 +31,22 @@ def _is_sequential_index(series: tuple[ParsedNumber, ...]) -> bool:
     return ints[0] in (0, 1) and all(ints[i + 1] == ints[i] + 1 for i in range(len(ints) - 1))
 
 
+def _is_constant(series: tuple[ParsedNumber, ...]) -> bool:
+    return len({item.value for item in series}) <= 1
+
+
+def _is_regular_grid(series: tuple[ParsedNumber, ...]) -> bool:
+    """Return True for constant-step monotone sweep/axis values (energy, angle, time grids)."""
+    if len(series) < 8:
+        return False
+    values = [item.value for item in series]
+    first = values[1] - values[0]
+    if first == 0:
+        return False
+    tol = Decimal("1e-9") * max(Decimal(1), abs(first))
+    return all(abs((values[i + 1] - values[i]) - first) <= tol for i in range(1, len(values) - 1))
+
+
 def _column_is_nontrivial(col: tuple[ParsedNumber, ...]) -> bool:
     distinct = {v.value for v in col}
     if len(distinct) < 3:
@@ -175,7 +191,7 @@ def _check_pair(
 
 def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
     """Compare all numeric columns within and across tables for copy-paste blocks."""
-    columns: list[tuple[str, str, str, tuple[ParsedNumber, ...]]] = []
+    columns: list[tuple[str, str, str, str, tuple[ParsedNumber, ...]]] = []
     for table in tables:
         if table.multi_block:
             continue
@@ -189,13 +205,19 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
             ):
                 continue
             series = extract_numeric_column(table, col_idx)
-            if len(series) < 8 or _is_sequential_index(series):
+            if (
+                len(series) < 8
+                or _is_sequential_index(series)
+                or _is_constant(series)
+                or _is_regular_grid(series)
+            ):
                 continue
             columns.append(
                 (
                     f"{table.table_id}:{col_name}",
                     table.table_id,
                     table.source_file.lower(),
+                    table.sheet_name,
                     series,
                 )
             )
@@ -204,12 +226,16 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
     findings: list[Finding] = []
     for i in range(len(columns)):
         for j in range(i + 1, len(columns)):
-            loc_a, table_a, file_a, series_a = columns[i]
-            loc_b, table_b, file_b, series_b = columns[j]
-            if table_a != table_b and (
-                file_a.endswith(".xlsx") or file_b.endswith(".xlsx")
+            loc_a, table_a, file_a, sheet_a, series_a = columns[i]
+            loc_b, table_b, file_b, sheet_b, series_b = columns[j]
+            same_workbook_sheet = bool(sheet_a) and file_a == file_b and sheet_a == sheet_b
+            if (
+                table_a != table_b
+                and (file_a.endswith(".xlsx") or file_b.endswith(".xlsx"))
+                and not same_workbook_sheet
             ):
-                # Supplementary workbook sheets commonly reuse inputs/derived views across sheets.
+                # Different worksheets in a supplementary workbook commonly reuse inputs/views.
+                # Blocks split from the same worksheet stay comparable at review tier.
                 continue
             hit = _check_pair(
                 series_a,
@@ -217,7 +243,7 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
                 loc_a=loc_a,
                 loc_b=loc_b,
                 total_pairs=max(1, total_pairs),
-                # Cross-table copies may be shared inputs or derived analysis views;
+                # Cross-table/panel copies may be shared controls or derived analysis views;
                 # only same-table exact duplicates are auto-verified.
                 force_review=(table_a != table_b),
             )

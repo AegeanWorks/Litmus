@@ -67,6 +67,12 @@ def _generate_stream(family: str, distribution: str, seed: int, length: int) -> 
     raise ValueError(f"Unknown PRNG family: {family}")
 
 
+_CHUNK_SIZE = 512
+_DEFAULT_MAX_VALUES = 1536
+_STREAM_CACHE_LEN = 2048
+_MAX_SEED_OFFSET = 64
+
+
 @lru_cache(maxsize=4096)
 def _cached_stream(family: str, distribution: str, seed: int, length: int) -> np.ndarray:
     stream = _generate_stream(family, distribution, seed, length)
@@ -148,10 +154,12 @@ def _find_window_matches_vectorized(
     ordering_name: str,
     max_offset: int,
     max_matches: int,
+    base_offset: int = 0,
 ) -> list[PrngMatch]:
     """Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check."""
     n = target_arr.shape[0]
-    windows = np.lib.stride_tricks.sliding_window_view(stream[: max_offset + n], n)
+    segment = stream[base_offset : base_offset + max_offset + n]
+    windows = np.lib.stride_tricks.sliding_window_view(segment, n)
     if ordering_name == "sorted":
         windows = np.sort(windows, axis=1)
 
@@ -182,7 +190,7 @@ def _find_window_matches_vectorized(
 
     found: list[PrngMatch] = []
     for idx_pos, offset_np in enumerate(cand_indices):
-        offset = int(offset_np)
+        offset = base_offset + int(offset_np)
         w_diff = diff[idx_pos]
         ols_max_abs = float(np.abs(w_diff).max())
 
@@ -233,49 +241,39 @@ def _compute_log10_fp(
     return base
 
 
-def detect_prng_in_series(
-    values: tuple[ParsedNumber, ...],
+def _iter_chunks(
+    scaled: list[int],
     *,
-    seeds: tuple[int, ...] | None = None,
-    stream_length: int = 256,
-    families: tuple[str, ...] = ("numpy_pcg64", "numpy_mt19937", "python_random"),
-    distributions: tuple[str, ...] = ("uniform", "normal"),
-    check_sorted: bool = False,
-    location: str = "",
-    table_caption: str = "",
-    surrounding_text: str = "",
-    paper_text: str = "",
-) -> Finding | None:
-    """Audit a numeric series for exact affine+rounded match to a seeded PRNG stream."""
-    if len(values) < 10:
-        return None
-    max_decimals = max(v.decimals for v in values)
-    if max_decimals == 0 or max_decimals > 8:
-        return None
+    max_values: int,
+) -> list[tuple[int, list[int]]]:
+    """Split a long numeric series into overlapping-offset-free chunks for scanning."""
+    total = len(scaled)
+    limit = total if max_values <= 0 else min(total, max_values)
+    if total <= _CHUNK_SIZE:
+        return [(0, scaled[:limit])]
+    chunks: list[tuple[int, list[int]]] = []
+    start = 0
+    while start < limit:
+        segment = scaled[start : min(start + _CHUNK_SIZE, limit)]
+        if len(segment) >= 10:
+            chunks.append((start, segment))
+        start += _CHUNK_SIZE
+    return chunks
 
-    scale = 10**max_decimals
-    scaled = [int((v.value * scale).to_integral_value()) for v in values]
-    if len(set(scaled)) < 3:
-        return None
 
-    k_cells = max(scaled) - min(scaled) + 1
-    if k_cells < 100:
-        return None
-
-    ctx = assess_table_context(
-        table_caption=table_caption,
-        surrounding_text=surrounding_text,
-        paper_text=paper_text,
-    )
-    if ctx.status in {ContextStatus.SIMULATION_DISCLOSED, ContextStatus.TOY_ILLUSTRATIVE}:
-        return None
-
-    seed_list = seeds if seeds is not None else default_seed_bank(compact=True)
+def _scan_chunk_matches(
+    scaled: list[int],
+    *,
+    base_offset: int,
+    scale_f: float,
+    seed_list: tuple[int, ...],
+    families: tuple[str, ...],
+    distributions: tuple[str, ...],
+    check_sorted: bool,
+) -> list[PrngMatch]:
     n = len(scaled)
-    eff_len = max(stream_length, n)
-    max_offset = min(eff_len - n, 64)
-    scale_f = float(scale)
-
+    max_offset = _MAX_SEED_OFFSET
+    needed = base_offset + max_offset + n
     prepared_orderings: list[tuple[str, np.ndarray, float, np.ndarray, float]] = [
         ("ordered", *_prepare_ordering_target(scaled, scale_f)),
     ]
@@ -286,7 +284,10 @@ def detect_prng_in_series(
     for family in families:
         for dist in distributions:
             for seed in seed_list:
-                stream = _cached_stream(family, dist, seed, eff_len)
+                if needed <= _STREAM_CACHE_LEN:
+                    stream = _cached_stream(family, dist, seed, _STREAM_CACHE_LEN)
+                else:
+                    stream = _generate_stream(family, dist, seed, needed)
                 for ordering_name, target_arr, mean_x, dx, ss_x in prepared_orderings:
                     hits = _find_window_matches_vectorized(
                         stream,
@@ -301,6 +302,7 @@ def detect_prng_in_series(
                         ordering_name=ordering_name,
                         max_offset=max_offset,
                         max_matches=2 - len(matches),
+                        base_offset=base_offset,
                     )
                     matches.extend(hits)
                     if len(matches) >= 2:
@@ -311,6 +313,71 @@ def detect_prng_in_series(
                 break
         if len(matches) >= 2:
             break
+    return matches
+
+
+def detect_prng_in_series(
+    values: tuple[ParsedNumber, ...],
+    *,
+    seeds: tuple[int, ...] | None = None,
+    stream_length: int = 256,
+    families: tuple[str, ...] = ("numpy_pcg64", "numpy_mt19937", "python_random"),
+    distributions: tuple[str, ...] = ("uniform", "normal"),
+    check_sorted: bool = False,
+    location: str = "",
+    table_caption: str = "",
+    surrounding_text: str = "",
+    paper_text: str = "",
+    max_values: int = _DEFAULT_MAX_VALUES,
+) -> Finding | None:
+    """Audit a numeric series for exact affine+rounded match to a seeded PRNG stream."""
+    if len(values) < 10:
+        return None
+    max_decimals = max(v.decimals for v in values)
+    if max_decimals == 0 or max_decimals > 8:
+        return None
+
+    scale = 10**max_decimals
+    scaled_all = [int((v.value * scale).to_integral_value()) for v in values]
+    if len(set(scaled_all)) < 3:
+        return None
+
+    ctx = assess_table_context(
+        table_caption=table_caption,
+        surrounding_text=surrounding_text,
+        paper_text=paper_text,
+    )
+    if ctx.status in {ContextStatus.SIMULATION_DISCLOSED, ContextStatus.TOY_ILLUSTRATIVE}:
+        return None
+
+    seed_list = seeds if seeds is not None else default_seed_bank(compact=True)
+    scale_f = float(scale)
+
+    matches: list[PrngMatch] = []
+    matched_base = 0
+    matched_n = len(scaled_all)
+    matched_k_cells = 0
+    for base_offset, scaled in _iter_chunks(scaled_all, max_values=max_values):
+        if len(scaled) < 10 or len(set(scaled)) < 3:
+            continue
+        k_cells = max(scaled) - min(scaled) + 1
+        if k_cells < 100:
+            continue
+        chunk_matches = _scan_chunk_matches(
+            scaled,
+            base_offset=base_offset,
+            scale_f=scale_f,
+            seed_list=seed_list,
+            families=families,
+            distributions=distributions,
+            check_sorted=check_sorted,
+        )
+        if chunk_matches:
+            matches = chunk_matches
+            matched_base = base_offset
+            matched_n = len(scaled)
+            matched_k_cells = k_cells
+            break
 
     if not matches:
         return None
@@ -319,9 +386,11 @@ def detect_prng_in_series(
     if hit.seed in ctx.disclosed_seeds:
         return None
 
-    log10_fp = _compute_log10_fp(n, k_cells, ordering=hit.ordering)
+    n = matched_n
+    log10_fp = _compute_log10_fp(n, matched_k_cells, ordering=hit.ordering)
     unique_match = len(matches) == 1
     min_conf = min(v.extraction_confidence for v in values)
+    reported_raw = tuple(v.raw for v in values[matched_base : matched_base + 8])
 
     if (
         log10_fp <= -9.0
@@ -347,7 +416,7 @@ def detect_prng_in_series(
         ),
         location=location,
         log10_fp=round(log10_fp, 3),
-        reported_values=tuple(v.raw for v in values[:8]),
+        reported_values=reported_raw,
         proof={
             "family": hit.family,
             "distribution": hit.distribution,
@@ -359,8 +428,9 @@ def detect_prng_in_series(
             "ordering": hit.ordering,
             "max_grid_error": hit.max_grid_error,
             "n": n,
+            "column_offset": matched_base,
             "decimals": max_decimals,
-            "k_cells": k_cells,
+            "k_cells": matched_k_cells,
             "log10_fp": round(log10_fp, 3),
             "unique_match": unique_match,
             "context_status": ctx.status.value,
@@ -376,7 +446,7 @@ def detect_prng_in_table(
     paper_text: str = "",
     seeds: tuple[int, ...] | None = None,
     stream_length: int = 256,
-    max_values: int = 512,
+    max_values: int = _DEFAULT_MAX_VALUES,
 ) -> list[Finding]:
     """Scan numeric columns of a simple PaperTable for undisclosed PRNG streams."""
     if table.multi_block:
@@ -390,8 +460,6 @@ def detect_prng_in_table(
         series = extract_numeric_column(table, col_idx)
         if len(series) < 10:
             continue
-        if max_values > 0 and len(series) > max_values:
-            series = series[:max_values]
         finding = detect_prng_in_series(
             series,
             seeds=seeds,
@@ -400,6 +468,7 @@ def detect_prng_in_table(
             table_caption=table.caption,
             surrounding_text=table.surrounding_text,
             paper_text=paper_text,
+            max_values=max_values,
         )
         if finding is not None:
             findings.append(finding)

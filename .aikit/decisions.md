@@ -16,12 +16,13 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-2 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+3 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (1): 1
 - **other** (1): 2
+- **state** (1): 3
 
 <!-- adr-index:end -->
 
@@ -38,3 +39,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: A 50-paper live sweep of 2025-2026 PLOS One / Nature Communications / Scientific Reports papers (including direct supplementary XLSX downloads) surfaced real anomalies plus three false-positive classes: (1) missing JATS rowspan/colspan alignment and pooled SEM/Mean rows causing duplicate-block hits on factor tables; (2) continuous measurements (insulin, glucose, HOMA-IR, fold uptake) and continuous table columns being GRIM-flagged without integer-scale evidence; (3) messy multi-block supplementary XLSX sheets, cross-sheet shared inputs/axes/error columns and formula-derived columns producing hundreds of duplicate-block hits, plus `p = 5.8 × 10⁻⁴` parsed as impossible `p = 5.8`.
 - **Decision**: Parse JATS tables with a grid-aware rowspan/colspan algorithm; skip summary rows/labels and index/error/axis columns; downgrade all cross-table duplicates to NEEDS_HUMAN_REVIEW and skip cross-sheet `.xlsx` comparisons; detect multi-block XLSX sheets and exclude them from duplicate/PRNG scanning; require integer-scale keyword evidence or column-majority GRIM consistency before emitting GRIM/GRIMMER findings; cap `p<=0.001` floor reporting at NEEDS_HUMAN_REVIEW; normalize scientific-notation p-values; cache PRNG streams and cap scan series at 512 values; add direct PLOS/Springer Nature supplementary-table fetching from JATS hrefs; shorten long X thread locations to fit 280 weighted chars.
 - **Consequences**: The 50-paper PLOS/Nature replay and 40-paper Scientific Reports replay drop from 10 and 5 false-positive VERIFIED_ANOMALY packs to only the human-verified `10.1371/journal.pone.0352466` GRIM pack. Precision is preserved while human-review candidates remain visible; direct PLOS/Springer supplement hunting works without Europe PMC's supplementary ZIP endpoint.
+
+### ADR-003: Restore multi-block sensitivity with panel splitting, chunked PRNG, broader supplements, and fixed discovery window
+- **Date**: 2026-12-18
+- **Status**: Accepted
+- **Context**: ADR-002's precision guards skipped multi-block worksheets from duplicate/PRNG scanning entirely, treated all cross-sheet workbook copies as unscannable, capped PRNG scans at seed 100 and 512 values, supported only PLOS One + Springer xlsx/csv supplements, and made the NCBI/EPMC/OpenAlex search URL depend on `--limit` so offline replays missed cache when the limit changed.
+- **Decision**: Split multi-block `.xlsx` sheets into column/panel blocks using merged-cell banner propagation, banner-row boundary columns, and repeated-header boundaries; keep cross-panel duplicates at NEEDS_HUMAN_REVIEW while same-block duplicates remain eligible for VERIFIED_ANOMALY; skip constant, sequential-index, and constant-step regular-grid columns plus index/error/axis headers. Scan PRNG series in 512-value chunks (default 1536 values) against fixed 2048-element cached streams, allow 64-offset jitter per chunk, record `column_offset`, and add `--full-seeds` for the full seed bank. Extend direct supplement URLs to mapped PLOS journals (unique header names `pbio`, `pgen`, `pcbi`, `ppat`, `pmed`, `pntd`, `pdig`, `pwat`, `pclm`) and parse `.docx` tables with stdlib XML. Use a fixed 200-record discovery window and slice locally so `--offline` replays regardless of `--limit`.
+- **Consequences**: Re-auditing the cached 25 Nature Communications papers yields zero VERIFIED_ANOMALY false positives (only review-tier shared-panel candidates), while a previously-skipped PRNG column inside a multi-block sheet is now detected and verified via the offline `reproduce.py` path. The live 50-paper query still returns the single human-confirmed `10.1371/journal.pone.0352466` GRIM pack (with 6 review candidates), new v6 tests bring the suite to 69 tests, and offline sweeps no longer depend on the requested limit. Cost: panel-split sheets scan more columns, so long Nature Communications workbooks take up to ~40s each on CPU.

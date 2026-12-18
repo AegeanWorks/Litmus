@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -126,6 +129,18 @@ _AUXILIARY_HEADER_TOKENS = frozenset(
         "cycle",
         "dose",
         "concentration",
+        "bias",
+        "energy",
+        "binding",
+        "loss",
+        "angle",
+        "theta",
+        "degree",
+        "degrees",
+        "shift",
+        "mass",
+        "mz",
+        "retention",
     }
 )
 
@@ -220,13 +235,178 @@ def load_delimited_table(
     )
 
 
+def _is_grid_number(cell: str) -> bool:
+    cleaned = cell.strip().replace(",", "")
+    return bool(cleaned) and bool(_NUMBER_RE.match(cleaned))
+
+
+def _propagate_merged_cells(row: list[str]) -> list[str]:
+    """Carry the last non-empty label rightward, mimicking spreadsheet merged cells."""
+    out: list[str] = []
+    last = ""
+    for cell in row:
+        if cell:
+            last = cell
+        out.append(last)
+    return out
+
+
+def _split_sheet_blocks(
+    raw_rows: list[tuple[str, ...]],
+    *,
+    stem: str,
+    sheet_name: str,
+    file_hash: str,
+    source_file: str,
+    caption: str,
+    surrounding_text: str,
+) -> tuple[PaperTable, ...]:
+    """Split a messy worksheet into column/panel blocks with local headers."""
+    if len(raw_rows) < 2:
+        return ()
+    width = max(len(row) for row in raw_rows)
+    grid = [[row[col] if col < len(row) else "" for col in range(width)] for row in raw_rows]
+    occupancy = [sum(1 for row in grid if row[col]) for col in range(width)]
+
+    runs: list[tuple[int, int]] = []
+    col = 0
+    while col < width:
+        if occupancy[col] >= 2:
+            start = col
+            while col < width and occupancy[col] >= 2:
+                col += 1
+            runs.append((start, col))
+        else:
+            col += 1
+
+    blocks: list[PaperTable] = []
+    used_labels: set[str] = set()
+    for run_idx, (col_start, col_end) in enumerate(runs, start=1):
+        active_cols = list(range(col_start, col_end))
+        threshold = max(2, math.ceil(0.6 * len(active_cols)))
+        data_start: int | None = None
+        for row_idx in range(1, len(grid)):
+            dense = sum(1 for c in active_cols if _is_grid_number(grid[row_idx][c])) >= threshold
+            if not dense:
+                continue
+            next_dense = row_idx + 1 < len(grid) and (
+                sum(1 for c in active_cols if _is_grid_number(grid[row_idx + 1][c])) >= threshold
+            )
+            if next_dense or row_idx == len(grid) - 1:
+                data_start = row_idx
+                break
+        if data_start is None or data_start == 0:
+            continue
+
+        last_header_idx = data_start - 1
+        propagated = [_propagate_merged_cells(grid[r]) for r in range(last_header_idx)]
+
+        boundary_row_idx = -1
+        best_count = 0
+        for r_idx in range(last_header_idx):
+            count = sum(1 for c in active_cols if grid[r_idx][c])
+            if count > best_count:
+                best_count = count
+                boundary_row_idx = r_idx
+        boundaries = [col_start]
+        if best_count >= 2 and boundary_row_idx >= 0:
+            for c in active_cols:
+                if grid[boundary_row_idx][c] and c != col_start:
+                    boundaries.append(c)
+        if len(boundaries) == 1:
+            seen_headers: dict[str, int] = {}
+            repeated_cols: list[int] = []
+            for c in active_cols:
+                label_cell = grid[last_header_idx][c]
+                if not label_cell:
+                    continue
+                if label_cell in seen_headers:
+                    repeated_cols.append(c)
+                    seen_headers = {label_cell: c}
+                else:
+                    seen_headers[label_cell] = c
+            boundaries.extend(repeated_cols)
+        boundaries = sorted(set(boundaries + [col_end]))
+
+        for seg_idx, (seg_start, seg_end) in enumerate(zip(boundaries, boundaries[1:]), start=1):
+            seg_cols = list(range(seg_start, seg_end))
+            headers: list[str] = []
+            for c in seg_cols:
+                parts: list[str] = []
+                for p_row in propagated:
+                    val = p_row[c]
+                    if val and (not parts or parts[-1] != val):
+                        parts.append(val)
+                last_val = grid[last_header_idx][c]
+                if last_val and (not parts or parts[-1] != last_val):
+                    parts.append(last_val)
+                headers.append(" / ".join(parts))
+            trimmed_headers = list(headers)
+            while trimmed_headers and not trimmed_headers[-1]:
+                trimmed_headers.pop()
+            if not trimmed_headers:
+                continue
+            seg_width = len(trimmed_headers)
+
+            block_rows: list[tuple[str, ...]] = []
+            blank_streak = 0
+            for row_idx in range(data_start, len(grid)):
+                cells = tuple(grid[row_idx][seg_start : seg_start + seg_width])
+                if any(cells):
+                    blank_streak = 0
+                    block_rows.append(cells)
+                else:
+                    blank_streak += 1
+                    if blank_streak >= 2:
+                        break
+            if not block_rows:
+                continue
+
+            caption_parts: list[str] = []
+            for p_row in propagated:
+                for c in seg_cols:
+                    val = p_row[c]
+                    if val and val not in caption_parts:
+                        caption_parts.append(val)
+            block_caption = " | ".join(caption_parts)[:500] or caption
+            label_parts: list[str] = []
+            for p_row in propagated:
+                val = p_row[seg_start]
+                if val and (not label_parts or label_parts[-1] != val):
+                    label_parts.append(val)
+            label_source = "_".join(label_parts) or grid[last_header_idx][seg_start]
+            sanitized = re.sub(r"[^A-Za-z0-9._-]+", "_", label_source)[:48].strip("_")
+            if not sanitized:
+                sanitized = f"block{run_idx}" if len(boundaries) == 2 else f"block{run_idx}_{seg_idx}"
+            base_label = sanitized
+            suffix_n = 2
+            while sanitized in used_labels:
+                sanitized = f"{base_label}_{suffix_n}"
+                suffix_n += 1
+            used_labels.add(sanitized)
+            blocks.append(
+                PaperTable(
+                    table_id=f"{stem}:{sheet_name}:{sanitized}",
+                    source_file=source_file,
+                    source_sha256=file_hash,
+                    headers=tuple(trimmed_headers),
+                    rows=tuple(block_rows),
+                    caption=block_caption,
+                    surrounding_text=surrounding_text,
+                    sheet_name=sheet_name,
+                    multi_block=False,
+                )
+            )
+    return tuple(blocks)
+
+
 def load_xlsx_tables(
     path: Path,
     *,
     caption: str = "",
     surrounding_text: str = "",
 ) -> tuple[PaperTable, ...]:
-    """Load all non-empty worksheets from an Excel .xlsx file."""
+    """Load all non-empty worksheets from an Excel .xlsx file, splitting multi-block sheets."""
     import openpyxl
 
     file_hash = sha256_file(path)
@@ -258,6 +438,20 @@ def load_xlsx_tables(
             )
             top_counts = [len([cell for cell in row if cell]) for row in raw_rows[:3]]
             widening = bool(top_counts) and max(top_counts[1:] or [0]) > top_counts[0]
+            multi_block = has_internal_gaps or single_banner or widening
+            if multi_block:
+                blocks = _split_sheet_blocks(
+                    raw_rows,
+                    stem=path.stem,
+                    sheet_name=sheet_name,
+                    file_hash=file_hash,
+                    source_file=path.name,
+                    caption=caption,
+                    surrounding_text=surrounding_text,
+                )
+                if blocks:
+                    tables.extend(blocks)
+                    continue
             tables.append(
                 PaperTable(
                     table_id=f"{path.stem}:{sheet_name}",
@@ -268,11 +462,70 @@ def load_xlsx_tables(
                     caption=caption,
                     surrounding_text=surrounding_text,
                     sheet_name=sheet_name,
-                    multi_block=has_internal_gaps or single_banner or widening,
+                    multi_block=multi_block,
                 )
             )
     finally:
         workbook.close()
+    return tuple(tables)
+
+
+_DOCX_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+def _docx_cell_text(cell: ET.Element) -> str:
+    parts: list[str] = []
+    for node in cell.iter():
+        local = node.tag.rsplit("}", 1)[-1]
+        if local == "t" and node.text:
+            parts.append(node.text)
+        elif local == "tab":
+            parts.append("\t")
+    return " ".join("".join(parts).split())
+
+
+def load_docx_tables(
+    path: Path,
+    *,
+    caption: str = "",
+    surrounding_text: str = "",
+    max_xml_bytes: int = 20 * 1024 * 1024,
+) -> tuple[PaperTable, ...]:
+    """Extract tables from a Word .docx supplement using only the standard library."""
+    file_hash = sha256_file(path)
+    tables: list[PaperTable] = []
+    with zipfile.ZipFile(path) as archive:
+        try:
+            info = archive.getinfo("word/document.xml")
+        except KeyError as exc:
+            raise ValueError(f"DOCX missing word/document.xml: {path.name}") from exc
+        if info.file_size > max_xml_bytes:
+            raise ValueError(f"DOCX document.xml exceeds size limit: {path.name}")
+        xml_bytes = archive.read(info)
+    root = ET.fromstring(xml_bytes)
+    tag_tbl = f"{{{_DOCX_NS}}}tbl"
+    tag_tr = f"{{{_DOCX_NS}}}tr"
+    tag_tc = f"{{{_DOCX_NS}}}tc"
+    for tbl_idx, tbl in enumerate(root.iter(tag_tbl), start=1):
+        rows: list[tuple[str, ...]] = []
+        for tr in tbl.iter(tag_tr):
+            cells = [_docx_cell_text(tc) for tc in tr.iter(tag_tc)]
+            if any(cells):
+                rows.append(tuple(cells))
+        if len(rows) < 2:
+            continue
+        tables.append(
+            PaperTable(
+                table_id=f"{path.stem}:table{tbl_idx}",
+                source_file=path.name,
+                source_sha256=file_hash,
+                headers=rows[0],
+                rows=tuple(rows[1:]),
+                caption=caption,
+                surrounding_text=surrounding_text,
+                sheet_name=f"table{tbl_idx}",
+            )
+        )
     return tuple(tables)
 
 
@@ -282,7 +535,7 @@ def load_tables_from_path(
     caption: str = "",
     surrounding_text: str = "",
 ) -> tuple[PaperTable, ...]:
-    """Dispatch table loading by file extension (.csv, .tsv, .xlsx)."""
+    """Dispatch table loading by file extension (.csv, .tsv, .xlsx, .docx)."""
     suffix = path.suffix.lower()
     if suffix in {".csv", ".tsv"}:
         return (
@@ -298,4 +551,12 @@ def load_tables_from_path(
             caption=caption,
             surrounding_text=surrounding_text,
         )
-    raise ValueError(f"Unsupported table format: {path.suffix!r} (expected .csv, .tsv, or .xlsx)")
+    if suffix == ".docx":
+        return load_docx_tables(
+            path,
+            caption=caption,
+            surrounding_text=surrounding_text,
+        )
+    raise ValueError(
+        f"Unsupported table format: {path.suffix!r} (expected .csv, .tsv, .xlsx, or .docx)"
+    )

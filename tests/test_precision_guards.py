@@ -16,7 +16,7 @@ from litmus.detectors import check_test_statistic
 from litmus.detectors.duplicates import detect_duplicate_blocks
 from litmus.ingest import ContentCache
 from litmus.jats import extract_jats_stat_claims
-from litmus.models import PaperTable
+from litmus.models import ConfidenceTier, PaperTable
 from litmus.parse import load_xlsx_tables, normalize_p_value
 from litmus.sweep import _audit_table_grim, audit_paper_from_epmc_record
 
@@ -124,34 +124,48 @@ class TestScientificPValueNormalization(unittest.TestCase):
 
 
 class TestXlsxMultiBlockDetection(unittest.TestCase):
-    def test_multi_block_sheet_is_flagged_and_skipped_for_duplicate_scan(self) -> None:
+    def test_multi_block_sheet_splits_into_local_header_blocks(self) -> None:
         import openpyxl
 
+        x_a = [12.34, 15.67, 18.91, 21.05, 14.22, 19.88, 23.41, 16.79, 20.11, 13.55]
+        y_a = [101.2, 87.6, 143.9, 92.4, 118.7, 76.3, 154.1, 99.8, 131.5, 84.2]
+        w_b = [3.14, 2.71, 1.41, 1.73, 2.23, 0.58, 4.19, 6.28, 5.55, 0.99]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "supp.xlsx"
             wb = openpyxl.Workbook()
-            complex_ws = wb.active
-            complex_ws.title = "Figure 4"
-            complex_ws.append(["Figure 4a", None, None, "Figure 4b", None])
-            complex_ws.append(["Size (nm)", "Avg (nm)", "SD (nm)", "Time (s)", "Signal"])
-            for i in range(1, 11):
-                complex_ws.append([i * 0.5, i * 0.5 + 10, 0.1, i * 0.5, i * 0.5 + 10])
+            panels = wb.active
+            panels.title = "Panels"
+            panels.append(["Panel A", None, None, "Panel B", None])
+            panels.append(["x", "y", None, "x", "w"])
+            for a, b, w in zip(x_a, y_a, w_b):
+                panels.append([a, b, None, a, w])
             clean_ws = wb.create_sheet("Clean")
             clean_ws.append(["x", "copy"])
-            for i in range(1, 11):
-                clean_ws.append([12.34 + i * 1.37, 12.34 + i * 1.37])
+            for i, v in enumerate(
+                [12.34, 15.67, 18.91, 21.05, 14.22, 19.88, 23.41, 16.79, 20.11, 13.55], start=1
+            ):
+                clean_ws.append([v, v])
             wb.save(path)
             wb.close()
 
             tables = load_xlsx_tables(path)
-            by_sheet = {t.sheet_name: t for t in tables}
-            self.assertTrue(by_sheet["Figure 4"].multi_block)
-            self.assertFalse(by_sheet["Clean"].multi_block)
-            # The complex sheet is skipped entirely; the clean in-sheet copy is still detected.
+            panel_tables = [t for t in tables if t.sheet_name == "Panels"]
+            self.assertEqual(len(panel_tables), 2)
+            self.assertTrue(all(not t.multi_block for t in panel_tables))
+            self.assertEqual(
+                panel_tables[0].headers, ("Panel A / x", "Panel A / y")
+            )
+            self.assertEqual(panel_tables[0].rows[0], ("12.34", "101.2"))
+            self.assertEqual(panel_tables[1].headers, ("Panel B / x", "Panel B / w"))
+
             hits = detect_duplicate_blocks(tables)
-            self.assertEqual(len(hits), 1)
-            self.assertEqual(hits[0].code, "DUP_IDENTICAL")
-            self.assertEqual(hits[0].location, "supp:Clean:x <-> supp:Clean:copy")
+            clean_hits = [h for h in hits if h.location == "supp:Clean:x <-> supp:Clean:copy"]
+            self.assertEqual(len(clean_hits), 1)
+            self.assertEqual(clean_hits[0].tier, ConfidenceTier.VERIFIED_ANOMALY)
+            # Shared panel column is still visible, but capped at human review.
+            panel_hits = [h for h in hits if "Panel" in h.location]
+            self.assertTrue(any(h.tier == ConfidenceTier.NEEDS_HUMAN_REVIEW for h in panel_hits))
+            self.assertTrue(all(not h.public_eligible for h in panel_hits))
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ from litmus.detectors import (
     detect_prng_in_table,
 )
 from litmus.detectors.citations import evaluate_citation
+from litmus.detectors.prng import default_seed_bank
 from litmus.evidence import write_evidence_pack
 from litmus.ingest import (
     ContentCache,
@@ -51,6 +52,7 @@ _EPMC_REST_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 _DEFAULT_NCBI_TERM = "open access[filter] AND 2025:2026[pdat]"
 _EPMC_QUERY_TOKENS = ("HAS_SUPPL:", "HAS_FT:", "SRC:", "PUB_YEAR:", "OPEN_ACCESS:")
 _VALID_SWEEP_SOURCES = frozenset({"auto", "ncbi", "openalex", "epmc"})
+_DISCOVERY_WINDOW = 200
 _NETWORK_OR_PARSE_ERRORS = (
     urllib.error.URLError,
     TimeoutError,
@@ -382,6 +384,7 @@ def audit_paper_from_epmc_record(
     max_citations: int = 25,
     check_suppl: bool = True,
     include_review: bool = False,
+    full_seeds: bool = False,
 ) -> dict[str, Any]:
     """Audit a single Europe PMC record across JATS full text, suppl tables, and citations."""
     out_root = Path(out_dir)
@@ -474,8 +477,11 @@ def audit_paper_from_epmc_record(
 
     all_tables = jats_tables + suppl_tables
     findings: list[Finding] = []
+    seed_override = default_seed_bank(compact=False) if full_seeds else None
     for table in all_tables:
-        findings.extend(detect_prng_in_table(table, paper_text=paper_text))
+        findings.extend(
+            detect_prng_in_table(table, paper_text=paper_text, seeds=seed_override)
+        )
     if all_tables:
         findings.extend(detect_duplicate_blocks(all_tables))
     findings.extend(_audit_table_grim(jats_tables))
@@ -581,7 +587,8 @@ def _discover_ncbi_records(
     limit: int,
 ) -> tuple[list[dict[str, Any]], str, str]:
     term = _resolve_ncbi_term(query)
-    pmcids, search_sha256 = search_ncbi_pmc(cache, term, retmax=limit)
+    window = max(limit, _DISCOVERY_WINDOW)
+    pmcids, search_sha256 = search_ncbi_pmc(cache, term, retmax=window)
     return [_ncbi_stub_record(pid) for pid in pmcids], search_sha256, "ncbi"
 
 
@@ -599,8 +606,9 @@ def _discover_records(
             "Why: source must be one of auto, ncbi, openalex, epmc.\n"
             "Fix: Pass --source with a valid option."
         )
+    window = max(limit, _DISCOVERY_WINDOW)
     if norm_source == "epmc":
-        records, search_sha256 = search_europe_pmc(cache, query, page_size=limit)
+        records, search_sha256 = search_europe_pmc(cache, query, page_size=window)
         return records, search_sha256, "epmc"
     if norm_source == "ncbi":
         return _discover_ncbi_records(cache, query, limit)
@@ -608,7 +616,7 @@ def _discover_records(
         oa_query = "" if _looks_like_epmc_query(query) else query.strip()
         raw_records, search_sha256 = search_openalex_oa(
             cache,
-            per_page=limit,
+            per_page=window,
             search_query=oa_query,
         )
         filtered = [
@@ -624,7 +632,7 @@ def _discover_records(
         else (urllib.error.URLError, TimeoutError)
     )
     try:
-        records, search_sha256 = search_europe_pmc(cache, query, page_size=limit)
+        records, search_sha256 = search_europe_pmc(cache, query, page_size=window)
         return records, search_sha256, "epmc"
     except auto_errors as exc:
         _close_http_error(exc)
@@ -645,6 +653,7 @@ def run_sweep(
     check_suppl: bool = True,
     include_review: bool = False,
     source: str = "auto",
+    full_seeds: bool = False,
 ) -> dict[str, Any]:
     """Search open-access literature and run full forensic audits across matching papers."""
     cache = ContentCache(
@@ -675,6 +684,7 @@ def run_sweep(
                 max_citations=max_citations,
                 check_suppl=check_suppl,
                 include_review=include_review,
+                full_seeds=full_seeds,
             )
         )
 

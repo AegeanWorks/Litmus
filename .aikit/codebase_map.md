@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `31`
-- **Total Classes**: `27`
-- **Total Top-Level Functions**: `127`
-- **Total Class Methods**: `69`
-- **Total Source Lines**: `7321`
+- **Total Python Modules**: `32`
+- **Total Classes**: `28`
+- **Total Top-Level Functions**: `138`
+- **Total Class Methods**: `76`
+- **Total Source Lines**: `8015`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`31` module(s))
+- **Indexed**: python (`32` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `259` lines
+**Size**: `265` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -95,11 +95,13 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `226` lines
+**Size**: `252` lines
 
 **Functions:**
 - `def _is_index_header(name)`
 - `def _is_sequential_index(series)`
+- `def _is_constant(series)`
+- `def _is_regular_grid(series)` - *Return True for constant-step monotone sweep/axis values (energy, angle, time grids).*
 - `def _column_is_nontrivial(col)`
 - `def _check_pair(col_a, col_b, *, loc_a, loc_b, total_pairs, force_review)`
 - `def detect_duplicate_blocks(tables)` - *Compare all numeric columns within and across tables for copy-paste blocks.*
@@ -127,7 +129,7 @@
 ### [`src/litmus/detectors/prng.py`](src/litmus/detectors/prng.py)
 > *PRNG / seed forensics detector for undisclosed synthetic data tables.*
 
-**Size**: `406` lines
+**Size**: `475` lines
 
 **Classes:**
 - `class PrngMatch` - *Internal representation of a matched PRNG stream window.*
@@ -139,9 +141,11 @@
 - `def _prepare_ordering_target(target_vec, scale)` - *Precompute target array, mean, centered deviations, and sum of squares.*
 - `def _check_grid_tolerance(diff, rmode)` - *Return (matches, max_abs_error) for scaled residuals under nearest or floor.*
 - `def _refine_minimax_affine(win, target_arr, scale, rmode)` - *Solve 2-variable L-infinity minimax fit when OLS is near-feasible.*
-- `def _find_window_matches_vectorized(stream, target_arr, mean_x, dx, ss_x, scale, *, family, distribution, seed, ordering_name, max_offset, max_matches)` - *Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check.*
+- `def _find_window_matches_vectorized(stream, target_arr, mean_x, dx, ss_x, scale, *, family, distribution, seed, ordering_name, max_offset, max_matches, base_offset)` - *Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check.*
 - `def _compute_log10_fp(n, k_cells, *, ordering, s_eff_floor)`
-- `def detect_prng_in_series(values, *, seeds, stream_length, families, distributions, check_sorted, location, table_caption, surrounding_text, paper_text)` - *Audit a numeric series for exact affine+rounded match to a seeded PRNG stream.*
+- `def _iter_chunks(scaled, *, max_values)` - *Split a long numeric series into overlapping-offset-free chunks for scanning.*
+- `def _scan_chunk_matches(scaled, *, base_offset, scale_f, seed_list, families, distributions, check_sorted)`
+- `def detect_prng_in_series(values, *, seeds, stream_length, families, distributions, check_sorted, location, table_caption, surrounding_text, paper_text, max_values)` - *Audit a numeric series for exact affine+rounded match to a seeded PRNG stream.*
 - `def detect_prng_in_table(table, *, paper_text, seeds, stream_length, max_values)` - *Scan numeric columns of a simple PaperTable for undisclosed PRNG streams.*
 
 ---
@@ -173,7 +177,7 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `404` lines
+**Size**: `425` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -270,7 +274,7 @@
 ### [`src/litmus/parse.py`](src/litmus/parse.py)
 > *Exact-decimal numeric parsing and CSV/TSV/XLSX table loaders.*
 
-**Size**: `301` lines
+**Size**: `562` lines
 
 **Functions:**
 - `def normalize_p_value(raw)` - *Normalize plain or scientific-notation p-values (e.g. '5.8 × 10⁻⁴') to a decimal string.*
@@ -280,8 +284,13 @@
 - `def parse_exact_number(raw, *, row, col, table_id, extraction_confidence)` - *Parse a raw string into an exact Decimal preserving trailing zeros.*
 - `def extract_numeric_column(table, col_index, *, extraction_confidence)` - *Extract all valid exact numbers from one column of a PaperTable.*
 - `def load_delimited_table(path, *, table_id, caption, surrounding_text)` - *Load a CSV or TSV supplementary file into an immutable PaperTable.*
-- `def load_xlsx_tables(path, *, caption, surrounding_text)` - *Load all non-empty worksheets from an Excel .xlsx file.*
-- `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx).*
+- `def _is_grid_number(cell)`
+- `def _propagate_merged_cells(row)` - *Carry the last non-empty label rightward, mimicking spreadsheet merged cells.*
+- `def _split_sheet_blocks(raw_rows, *, stem, sheet_name, file_hash, source_file, caption, surrounding_text)` - *Split a messy worksheet into column/panel blocks with local headers.*
+- `def load_xlsx_tables(path, *, caption, surrounding_text)` - *Load all non-empty worksheets from an Excel .xlsx file, splitting multi-block sheets.*
+- `def _docx_cell_text(cell)`
+- `def load_docx_tables(path, *, caption, surrounding_text, max_xml_bytes)` - *Extract tables from a Word .docx supplement using only the standard library.*
+- `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx, .docx).*
 
 ---
 
@@ -299,7 +308,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `702` lines
+**Size**: `712` lines
 
 **Functions:**
 - `def _has_integer_scale_evidence(text)`
@@ -314,13 +323,13 @@
 - `def _audit_stat_claims(stat_claims)`
 - `def _table_row_context(table, row_idx)`
 - `def _audit_table_grim(tables)`
-- `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
+- `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review, full_seeds)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
 - `def _looks_like_epmc_query(query)`
 - `def _resolve_ncbi_term(query)`
 - `def _ncbi_stub_record(pmcid)`
 - `def _discover_ncbi_records(cache, query, limit)`
 - `def _discover_records(cache, query, *, limit, source)`
-- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source)` - *Search open-access literature and run full forensic audits across matching papers.*
+- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds)` - *Search open-access literature and run full forensic audits across matching papers.*
 
 ---
 
@@ -469,7 +478,7 @@
 ### [`tests/test_precision_guards.py`](tests/test_precision_guards.py)
 > *Offline tests for GRIM granularity guards, scientific p-values, and XLSX layout detection.*
 
-**Size**: `158` lines
+**Size**: `172` lines
 
 **Classes:**
 - `class TestGrimGranularityGuards`
@@ -481,7 +490,7 @@
   - Method `.test_normalizes_scientific_notation_forms()`
   - Method `.test_scientific_p_value_is_not_flagged_as_impossible()`
 - `class TestXlsxMultiBlockDetection`
-  - Method `.test_multi_block_sheet_is_flagged_and_skipped_for_duplicate_scan()`
+  - Method `.test_multi_block_sheet_splits_into_local_header_blocks()`
 
 **Functions:**
 - `def _audit_xml(xml, *, doi)`
@@ -525,5 +534,26 @@
 
 **Functions:**
 - `def _make_prng_zip_bytes()`
+
+---
+
+### [`tests/test_v6_expansion.py`](tests/test_v6_expansion.py)
+> *Offline tests for v6 expansion: block-split PRNG, chunked PRNG, full seeds, DOCX, PLOS, discovery cache.*
+
+**Size**: `287` lines
+
+**Classes:**
+- `class TestV6Expansion`
+  - Method `.test_split_block_prng_is_detected()`
+  - Method `.test_long_series_chunk_scan_and_offline_verifier()`
+  - Method `.test_full_seed_bank_reaches_seed_beyond_compact()`
+  - Method `.test_panel_split_by_repeated_header_and_shared_axis_review_only()`
+  - Method `.test_constant_and_regular_grid_columns_skipped()`
+  - Method `.test_plos_multi_journal_and_docx_supplements()`
+  - Method `.test_discovery_window_allows_offline_replay_with_smaller_limit()`
+
+**Functions:**
+- `def _parsed(values, decimals)`
+- `def _docx_cell(text)`
 
 ---

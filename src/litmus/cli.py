@@ -154,6 +154,7 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             render_card=args.render_card,
             max_citations=args.max_citations,
             source=args.source,
+            full_seeds=args.full_seeds,
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
@@ -241,6 +242,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("auto", "ncbi", "openalex", "epmc"),
         default="auto",
         help="Paper discovery source (default: auto, tries Europe PMC then NCBI PMC)",
+    )
+    p_sweep.add_argument(
+        "--full-seeds",
+        action="store_true",
+        help="Scan the full PRNG seed bank (0-1000, 1990-2026, magic seeds) instead of compact seeds",
     )
     p_sweep.set_defaults(func=_cmd_sweep)
 

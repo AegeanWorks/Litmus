@@ -31,9 +31,14 @@ PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --max-citatio
 ```
 
 `litmus sweep` also fetches publisher-hosted supplementary tables directly from JATS hrefs for PLOS
-(`journals.plos.org`) and Springer Nature (`static-content.springer.com`, including *Nature
-Communications* and *Scientific Reports*) when Europe PMC's supplementary ZIP endpoint is unavailable.
-Pass `--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER, duplicates,
+(`journals.plos.org`, PLOS One plus Biology, Genetics, Computational Biology, Pathogens, Medicine,
+NTDs, Digital Health, Water and Climate) and Springer Nature (`static-content.springer.com`,
+including *Nature Communications* and *Scientific Reports*) when Europe PMC's supplementary ZIP
+endpoint is unavailable. Direct `.csv`, `.tsv`, `.xlsx` and `.docx` supplements are parsed;
+multi-block worksheets are split into panel blocks with merged-cell header resolution, and discovery
+uses a fixed 200-paper window so `--offline` replays work at any `--limit`. Pass `--full-seeds` to
+scan the full PRNG seed bank (0–1000, 1990–2026, magic seeds) instead of the compact seed bank, and
+`--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER, duplicates,
 statcheck) without bibliography verification.
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
@@ -63,16 +68,16 @@ litmus/
 │       ├── __init__.py       <- Package version
 │       ├── models.py         <- Frozen DTOs (ParsedNumber, PaperTable, Finding, ConfidenceTier)
 │       ├── io_utils.py       <- Atomic writes (temp+fsync+replace), SHA-256, canonical JSON
-│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary row/column guards & CSV/TSV/XLSX loader (multi-block detection)
+│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/DOCX loader (panel-splitting merged-cell blocks)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
-│       ├── ingest.py         <- SHA-256 cache + Europe PMC, Crossref (`updated-by`), OpenAlex ($0), direct PLOS/Springer supplements
+│       ├── ingest.py         <- SHA-256 cache + Europe PMC, Crossref (`updated-by`), OpenAlex ($0), direct PLOS multi-journal/Springer/DOCX supplements
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
-│       ├── sweep.py          <- End-to-end paper discovery -> retraction gate -> JATS/supplements -> detector sweep engine
+│       ├── sweep.py          <- End-to-end fixed-window discovery -> retraction gate -> JATS/supplements -> detector sweep engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports
-│       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib) with cached streams & log10_fp <= -9 bound
+│       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib), chunked 1536-value windows & full/compact seed banks
 │       │   ├── grim.py       <- Exact Fraction GRIM, % GRIM, and GRIMMER with SE/variance rescues
-│       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/xlsx guards
+│       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   └── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + standalone offline reproduce.py

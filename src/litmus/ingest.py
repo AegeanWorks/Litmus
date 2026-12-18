@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,21 @@ FetchFn = Callable[[str, dict[str, str], float], bytes]
 _RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
 _DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNORECASE)
 _PMCID_RE = re.compile(r"(PMC\d+)", re.IGNORECASE)
+_PLOS_SUPPL_RE = re.compile(r"^(p[a-z]{3})\.(\d+)\.(s\d+)\.[A-Za-z0-9]+$", re.IGNORECASE)
+_SPRINGER_SUPPL_RE = re.compile(r"_MOESM\d+_ESM\.[A-Za-z0-9]+$", re.IGNORECASE)
+_SUPPORTED_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".docx"})
+_PLOS_JOURNAL_SLUGS = {
+    "pone": "plosone",
+    "pbio": "plosbiology",
+    "pgen": "plosgenetics",
+    "pcbi": "ploscompbiol",
+    "ppat": "plospathogens",
+    "pmed": "plosmedicine",
+    "pntd": "plosntds",
+    "pdig": "plosdigitalhealth",
+    "pwat": "ploswater",
+    "pclm": "plosclimate",
+}
 
 
 @dataclass(frozen=True)
@@ -324,17 +340,15 @@ def extract_tables_from_suppl_zip(
                 continue
             member_name = Path(info.filename).name
             suffix = Path(member_name).suffix.lower()
-            if suffix not in {".csv", ".tsv", ".xlsx"}:
+            if suffix not in _SUPPORTED_SUPPL_SUFFIXES:
                 continue
             target = extract_dir / member_name
             write_atomic(target, archive.read(info.filename))
-            tables.extend(load_tables_from_path(target))
+            try:
+                tables.extend(load_tables_from_path(target))
+            except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError):
+                continue
     return tuple(tables)
-
-
-_PLOS_SUPPL_RE = re.compile(r"^pone\.(\d+)\.(s\d+)\.[A-Za-z0-9]+$", re.IGNORECASE)
-_SPRINGER_SUPPL_RE = re.compile(r"_MOESM\d+_ESM\.[A-Za-z0-9]+$", re.IGNORECASE)
-_SUPPORTED_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx"})
 
 
 def direct_suppl_url(doi: str, href: str) -> str | None:
@@ -349,10 +363,17 @@ def direct_suppl_url(doi: str, href: str) -> str | None:
 
     plos_match = _PLOS_SUPPL_RE.match(filename)
     if plos_match:
-        article_num, supp_id = plos_match.group(1), plos_match.group(2)
+        prefix, article_num, supp_id = (
+            plos_match.group(1).lower(),
+            plos_match.group(2),
+            plos_match.group(3),
+        )
+        slug = _PLOS_JOURNAL_SLUGS.get(prefix)
+        if not slug:
+            return None
         return (
-            "https://journals.plos.org/plosone/article/file?type=supplementary"
-            f"&id=info:doi/10.1371/journal.pone.{article_num}.{supp_id}"
+            f"https://journals.plos.org/{slug}/article/file?type=supplementary"
+            f"&id=info:doi/10.1371/journal.{prefix}.{article_num}.{supp_id}"
         )
 
     clean_doi = doi.strip()
@@ -399,6 +420,6 @@ def fetch_direct_suppl_tables(
         urls.append(url)
         try:
             tables.extend(load_tables_from_path(target))
-        except (OSError, ValueError, zipfile.BadZipFile, EOFError) as exc:
+        except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError) as exc:
             warnings.append(f"Direct supplement parse skipped for {href}: {exc}")
     return tuple(tables), urls, warnings
