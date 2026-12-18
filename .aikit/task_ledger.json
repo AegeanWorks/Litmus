@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797577095.55403,
-    "completed_head": "0fff242c8b7bf8c6754b725413860cff2a9a85b1",
-    "completed_tree": "18d533c470c9a42a6027ba3794ae1c15c7f720e2",
+    "completed_at": 1797580350.73873,
+    "completed_head": "a405f6362b9256c3e474bc3b6385a40c7def8e35",
+    "completed_tree": "b5be4168cc642decd1e7cd9acbaca249211aaf56",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797584274.76257,
+    "lease_until": 1797587502.95839,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T06-litmus-v6-sensitivity",
-    "updated_at": 1797577074.76257,
+    "task_id": "T07-litmus-v7-verifier-integrity",
+    "updated_at": 1797580302.95839,
     "workspaces": [
       {
         "name": "litmus",
@@ -20,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "description": "[1/5] Scaffold litmus package, models, parser, and context guards; [2/5] Implement PRNG, GRIM/GRIMMER, duplicate, and statcheck detectors; [3/5] Implement OA ingestor, table loader, and citation integrity detector; [4/5] Implement reproducible evidence pack, PNG card renderer, and X thread linter/outbox; [5/5] Wire CLI, demo, README, ADR, and pass aikit check litmus",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Deterministic zero-false-positive forensic verification with offline reproducibility and editorial phrasing guardrails for public disclosure",
-        "mitigation": "Pin deterministic offline fixtures for unit tests, use atomic writes for bundles/cache, enforce Fraction/integer exactness and phrasing linter before any outbox draft",
-        "risks": "Contract: API response drift from Europe PMC/OpenAlex/Crossref; Dependency: numpy/scipy/PIL/openpyxl optionality; Concurrency: cache write races; State: malformed supplementary spreadsheets or partial bundle writes",
-        "why": "Build a local-first, mathematically verifiable scientific data forensics engine for AegeanWorks to audit peer-reviewed papers and produce reproducible proof bundles and neutral X threads"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "d3695433c3332987c580a2a91528c04255407e070fb37831a4f46e96a890b06b",
-      "status": "in_progress",
-      "task_id": "T01-litmus-v1",
-      "timestamp": 1797433707.16203,
-      "timestamp_str": "2026-12-16 18:08:27",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "antigravity:a7dc0ac2",
       "checklists": "passed",
@@ -373,6 +349,65 @@
       "task_id": "T06-litmus-v6-sensitivity",
       "timestamp": 1797577095.55403,
       "timestamp_str": "2026-12-18 09:58:15"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Make reproduce.py fail closed; add offline verification of DUPLICATE_BLOCK and STATCHECK_P_MISMATCH; anchor verify_evidence_pack to verdict bundle_id and provenance hashes; expose --include-review and direct .zip supplements; [2/2] Update ADR/README, run 77-test suite + 6/6 AIKit gates, replay 50-paper hunt, deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Every emitted pack family is independently recomputed offline or fails closed; tampering with verdict/data/code is detected; users can opt into review packs and ZIP supplements",
+        "mitigation": "New regression tests cover duplicate IDENT/OFFSET/AFFINE verification, statcheck mismatch verification, unsupported fail-closed behavior, anchor tampering, ZIP extraction, CLI flag; existing cached GRIM pack still verifies; 77/77 tests",
+        "risks": "contract: duplicate proofs now include full series strings (finding IDs change); dependency: stdlib math only, no new deps; concurrency: no shared mutable state; state: pack anchors add canonical hash checks",
+        "why": "reproduce.py rubber-stamped DUPLICATE_BLOCK and STATCHECK_P_MISMATCH packs and verify_evidence_pack only checked reproduce.sha256, undermining the reproducible-proof promise"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "cff6aafd56eca06efb4c394b58cd988f298a9cd70319549e467ec54fe158b707",
+      "status": "in_progress",
+      "task_id": "T07-litmus-v7-verifier-integrity",
+      "timestamp": 1797580215.45684,
+      "timestamp_str": "2026-12-18 10:50:15",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] Fail-closed evidence verification for DUPLICATE_BLOCK and STATCHECK_P_MISMATCH, pack provenance anchors (bundle_id, data/reproduce hashes, embedded DATA_SHA256), --include-review sweep flag, direct .zip supplement extraction; 6/6 AIKit gates passed, 77/77 tests (10.0s); 50-paper offline replay still verifies the single GRIM pack",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T07-litmus-v7-verifier-integrity",
+      "timestamp": 1797580302.95839,
+      "timestamp_str": "2026-12-18 10:51:42",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T07-litmus-v7-verifier-integrity' completed successfully.",
+      "head": "a405f6362b9256c3e474bc3b6385a40c7def8e35",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T07-litmus-v7-verifier-integrity",
+      "timestamp": 1797580350.73873,
+      "timestamp_str": "2026-12-18 10:52:30"
     }
   ],
   "version": 1
