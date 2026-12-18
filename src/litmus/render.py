@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
 import textwrap
 from pathlib import Path
 from typing import Any
+
+from litmus.io_utils import write_atomic
 
 
 def _load_font(size: int, mono: bool = False) -> Any:
@@ -129,6 +132,7 @@ def render_evidence_card(pack_dir: Path, *, output_path: Path | None = None) -> 
     )
 
     dest = output_path or (pack_dir / "evidence_card.png")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    img.save(dest, format="PNG", optimize=True)
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG", optimize=True)
+    write_atomic(dest, buffer.getvalue())
     return dest

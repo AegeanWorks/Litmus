@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `33`
-- **Total Classes**: `32`
-- **Total Top-Level Functions**: `140`
-- **Total Class Methods**: `84`
-- **Total Source Lines**: `8641`
+- **Total Python Modules**: `34`
+- **Total Classes**: `37`
+- **Total Top-Level Functions**: `146`
+- **Total Class Methods**: `96`
+- **Total Source Lines**: `9265`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`33` module(s))
+- **Indexed**: python (`34` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -33,7 +33,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `9` lines
+**Size**: `10` lines
 
 ---
 
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `271` lines
+**Size**: `392` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -56,6 +56,7 @@
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`
 - `def _cmd_sweep(args)`
+- `def _cmd_batch(args)`
 - `def build_parser()` - *Build top-level argparse CLI.*
 - `def main(argv)` - *CLI entrypoint.*
 
@@ -178,16 +179,22 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `448` lines
+**Size**: `527` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
-- `class ContentCache` - *SHA-256 content-addressed cache supporting 100% offline re-runs.*
+- `class _HostThrottle` - *Thread-safe per-host request scheduler that spaces concurrent HTTP calls.*
+  - Method `.__init__(intervals)`
+  - Method `.wait(host)`
+- `class ContentCache` - *SHA-256 content-addressed cache supporting concurrent and 100% offline re-runs.*
   - Method `.__init__(cache_dir, *, contact_email, offline, fetcher)`
   - Method `._headers()`
   - Method `._url_index_path(url)`
   - Method `._blob_path(digest)`
-  - Method `.fetch(url, *, timeout)` - *Return cached bytes or fetch, verify, and store atomically.*
+  - Method `._read_cached(url)`
+  - Method `._acquire_inflight(url)`
+  - Method `._release_inflight(url, lock)`
+  - Method `.fetch(url, *, timeout)` - *Return cached bytes or fetch once per URL across concurrent threads, storing atomically.*
   - Method `.fetch_json(url, *, timeout)` - *Fetch and decode JSON, returning (parsed_dict, sha256).*
 
 **Functions:**
@@ -298,7 +305,7 @@
 ### [`src/litmus/render.py`](src/litmus/render.py)
 > *Dark-theme 1200x675 AegeanWorks PNG evidence card renderer (lazy Pillow import).*
 
-**Size**: `134` lines
+**Size**: `138` lines
 
 **Functions:**
 - `def _load_font(size, mono)`
@@ -309,7 +316,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `712` lines
+**Size**: `885` lines
 
 **Functions:**
 - `def _has_integer_scale_evidence(text)`
@@ -330,7 +337,12 @@
 - `def _ncbi_stub_record(pmcid)`
 - `def _discover_ncbi_records(cache, query, limit)`
 - `def _discover_records(cache, query, *, limit, source)`
-- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds)` - *Search open-access literature and run full forensic audits across matching papers.*
+- `def _normalize_workers(workers)`
+- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, workers, cache)` - *Search open-access literature and audit matching papers, optionally concurrently.*
+- `def _safe_job_id(raw_id, index)`
+- `def _normalize_batch_jobs(jobs)`
+- `def _job_int_option(job, key, default)`
+- `def run_batch(jobs, *, cache_dir, out_dir, workers, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds)` - *Run multiple independent sweep queries concurrently in isolated output subdirectories.*
 
 ---
 
@@ -360,6 +372,26 @@
   - Method `.test_retracted_citation_in_normal_clinical_paper_stays_verified()`
   - Method `.test_openalex_retraction_also_capped_in_meta_context()`
   - Method `.test_metascience_context_helper_is_pure_and_word_bounded()`
+
+---
+
+### [`tests/test_concurrency.py`](tests/test_concurrency.py)
+> *Offline tests for concurrent sweep workers, cache dedupe, batch runs, and CLI flags.*
+
+**Size**: `246` lines
+
+**Classes:**
+- `class TestConcurrentSweep`
+  - Method `.test_sweep_workers_run_papers_concurrently_and_preserve_order()`
+  - Method `.test_invalid_worker_count_is_usage_error()`
+- `class TestConcurrentContentCache`
+  - Method `.test_concurrent_same_url_fetches_once()`
+- `class TestBatchRun`
+  - Method `.test_batch_runs_jobs_concurrently_and_isolates_failures()`
+  - Method `.test_invalid_batch_jobs_raise_usage_errors()`
+- `class TestConcurrencyCli`
+  - Method `.test_sweep_default_workers_and_override()`
+  - Method `.test_batch_cli_reports_manifest_errors_with_why_and_fix()`
 
 ---
 

@@ -8,6 +8,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -639,6 +640,16 @@ def _discover_records(
         return _discover_ncbi_records(cache, query, limit)
 
 
+def _normalize_workers(workers: int) -> int:
+    if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
+        raise ValueError(
+            f"Invalid worker count: {workers!r}\n"
+            "Why: concurrent analysis needs at least one worker.\n"
+            "Fix: pass workers=N with N >= 1 (for example --workers 4)."
+        )
+    return workers
+
+
 def run_sweep(
     query: str,
     *,
@@ -654,9 +665,12 @@ def run_sweep(
     include_review: bool = False,
     source: str = "auto",
     full_seeds: bool = False,
+    workers: int = 1,
+    cache: ContentCache | None = None,
 ) -> dict[str, Any]:
-    """Search open-access literature and run full forensic audits across matching papers."""
-    cache = ContentCache(
+    """Search open-access literature and audit matching papers, optionally concurrently."""
+    worker_count = _normalize_workers(workers)
+    active_cache = cache or ContentCache(
         Path(cache_dir),
         contact_email=contact_email,
         offline=offline,
@@ -666,27 +680,35 @@ def run_sweep(
     out_root.mkdir(parents=True, exist_ok=True)
 
     records, search_sha256, active_source = _discover_records(
-        cache,
+        active_cache,
         query,
         limit=limit,
         source=source,
     )
     selected = records[: max(0, limit)]
 
-    paper_results: list[dict[str, Any]] = []
-    for record in selected:
-        paper_results.append(
-            audit_paper_from_epmc_record(
-                record,
-                cache,
-                out_root,
-                render_card=render_card,
-                max_citations=max_citations,
-                check_suppl=check_suppl,
-                include_review=include_review,
-                full_seeds=full_seeds,
-            )
+    def _audit_record(record: dict[str, Any]) -> dict[str, Any]:
+        return audit_paper_from_epmc_record(
+            record,
+            active_cache,
+            out_root,
+            render_card=render_card,
+            max_citations=max_citations,
+            check_suppl=check_suppl,
+            include_review=include_review,
+            full_seeds=full_seeds,
         )
+
+    paper_results: list[dict[str, Any]] = []
+    if worker_count <= 1 or len(selected) <= 1:
+        for record in selected:
+            paper_results.append(_audit_record(record))
+    else:
+        with ThreadPoolExecutor(
+            max_workers=min(worker_count, len(selected)),
+            thread_name_prefix="litmus",
+        ) as pool:
+            paper_results = list(pool.map(_audit_record, selected))
 
     all_packs = [p for res in paper_results for p in res["packs"]]
     verified_findings = [
@@ -707,6 +729,157 @@ def run_sweep(
         "total_findings": sum(r["findings_count"] for r in paper_results),
         "verified_findings_count": len(verified_findings),
         "verified_findings": verified_findings,
+        "workers": worker_count,
         "packs": all_packs,
         "papers": paper_results,
+    }
+
+
+_BATCH_ID_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _safe_job_id(raw_id: str, index: int) -> str:
+    sanitized = _BATCH_ID_RE.sub("_", raw_id.strip()).strip("._")
+    return sanitized or f"job-{index}"
+
+
+def _normalize_batch_jobs(jobs: Any) -> list[dict[str, Any]]:
+    raw_jobs = jobs.get("jobs") if isinstance(jobs, dict) else jobs
+    if not isinstance(raw_jobs, list) or not raw_jobs:
+        raise ValueError(
+            "Batch manifest has no jobs list\n"
+            "Why: a batch manifest must contain a non-empty 'jobs' array.\n"
+            'Fix: create a manifest such as {"jobs": [{"id": "plos", "query": "PLoS One[journal]"}]}.'
+        )
+    normalized: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for index, job in enumerate(raw_jobs, start=1):
+        if not isinstance(job, dict):
+            raise ValueError(
+                f"Batch job #{index} is not an object\n"
+                "Why: every job entry must be a JSON object with an id and a query.\n"
+                f"Fix: replace job #{index} with an object such as {{\"id\": \"job-{index}\", \"query\": \"...\"}}."
+            )
+        query = str(job.get("query") or "").strip()
+        if not query:
+            raise ValueError(
+                f"Batch job #{index} is missing a query\n"
+                "Why: every batch job needs a non-empty search query.\n"
+                f"Fix: add a 'query' field to job #{index}."
+            )
+        raw_id = str(job.get("id") or f"job-{index}")
+        job_id = _safe_job_id(raw_id, index)
+        if job_id in seen_ids:
+            raise ValueError(
+                f"Duplicate batch job id: {job_id}\n"
+                "Why: job ids name output subdirectories and must be unique.\n"
+                "Fix: give every job a distinct 'id'."
+            )
+        seen_ids.add(job_id)
+        normalized.append({"id": job_id, "query": query, "options": job})
+    return normalized
+
+
+def _job_int_option(job: dict[str, Any], key: str, default: int) -> int:
+    raw = job.get(key, default)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ValueError(
+            f"Batch job {job.get('id')!r} has invalid {key}={raw!r}\n"
+            "Why: numeric job options must be integers.\n"
+            f"Fix: set '{key}' to an integer in the manifest."
+        )
+    return raw
+
+
+def run_batch(
+    jobs: list[dict[str, Any]] | dict[str, Any],
+    *,
+    cache_dir: Path,
+    out_dir: Path,
+    workers: int = 4,
+    contact_email: str = "research@aegeanworks.studio",
+    offline: bool = False,
+    render_card: bool = False,
+    fetcher: FetchFn | None = None,
+    max_citations: int = 25,
+    check_suppl: bool = True,
+    include_review: bool = False,
+    source: str = "auto",
+    full_seeds: bool = False,
+) -> dict[str, Any]:
+    """Run multiple independent sweep queries concurrently in isolated output subdirectories."""
+    worker_count = _normalize_workers(workers)
+    normalized = _normalize_batch_jobs(jobs)
+    cache_path = Path(cache_dir)
+    out_root = Path(out_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    shared_cache = ContentCache(
+        cache_path,
+        contact_email=contact_email,
+        offline=offline,
+        fetcher=fetcher,
+    )
+
+    def _run_job(entry: dict[str, Any]) -> dict[str, Any]:
+        job_id = entry["id"]
+        options = entry["options"]
+        job_out = out_root / job_id
+        try:
+            job_limit = _job_int_option(options, "limit", 10)
+            job_max_citations = _job_int_option(options, "max_citations", max_citations)
+            job_source = str(options.get("source", source))
+            job_render_card = bool(options.get("render_card", render_card))
+            job_check_suppl = bool(options.get("check_suppl", check_suppl))
+            job_include_review = bool(options.get("include_review", include_review))
+            job_full_seeds = bool(options.get("full_seeds", full_seeds))
+            summary = run_sweep(
+                entry["query"],
+                limit=job_limit,
+                cache_dir=cache_path,
+                out_dir=job_out,
+                contact_email=contact_email,
+                offline=offline,
+                render_card=job_render_card,
+                fetcher=fetcher,
+                max_citations=job_max_citations,
+                check_suppl=job_check_suppl,
+                include_review=job_include_review,
+                source=job_source,
+                full_seeds=job_full_seeds,
+                workers=1,
+                cache=shared_cache,
+            )
+        except Exception as exc:
+            return {
+                "job_id": job_id,
+                "query": entry["query"],
+                "out_dir": str(job_out),
+                "status": "failed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "summary": None,
+            }
+        return {
+            "job_id": job_id,
+            "query": entry["query"],
+            "out_dir": str(job_out),
+            "status": "ok",
+            "error": None,
+            "summary": summary,
+        }
+
+    if worker_count <= 1 or len(normalized) <= 1:
+        results = [_run_job(entry) for entry in normalized]
+    else:
+        with ThreadPoolExecutor(
+            max_workers=min(worker_count, len(normalized)),
+            thread_name_prefix="litmus-batch",
+        ) as pool:
+            results = list(pool.map(_run_job, normalized))
+
+    return {
+        "jobs_total": len(results),
+        "jobs_ok": sum(1 for item in results if item["status"] == "ok"),
+        "jobs_failed": sum(1 for item in results if item["status"] == "failed"),
+        "workers": worker_count,
+        "jobs": results,
     }

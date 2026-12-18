@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -53,6 +54,40 @@ class CachedResponse:
     from_cache: bool
 
 
+_HOST_MIN_INTERVALS = {
+    "eutils.ncbi.nlm.nih.gov": 0.34,
+    "www.ebi.ac.uk": 0.1,
+    "api.crossref.org": 0.05,
+    "api.openalex.org": 0.05,
+    "journals.plos.org": 0.1,
+    "static-content.springer.com": 0.1,
+}
+
+
+class _HostThrottle:
+    """Thread-safe per-host request scheduler that spaces concurrent HTTP calls."""
+
+    def __init__(self, intervals: dict[str, float] | None = None) -> None:
+        self._intervals = dict(_HOST_MIN_INTERVALS if intervals is None else intervals)
+        self._lock = threading.Lock()
+        self._next_slot: dict[str, float] = {}
+
+    def wait(self, host: str) -> None:
+        interval = self._intervals.get(host, 0.0)
+        if interval <= 0.0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot.get(host, 0.0))
+            self._next_slot[host] = slot + interval
+        delay = slot - now
+        if delay > 0.0:
+            time.sleep(delay)
+
+
+_HOST_THROTTLE = _HostThrottle()
+
+
 def default_http_fetch(
     url: str,
     headers: dict[str, str],
@@ -62,7 +97,9 @@ def default_http_fetch(
 ) -> bytes:
     """Fetch URL with stdlib urllib, explicit timeout, gzip support, and retryable error backoff."""
     req = urllib.request.Request(url, headers=headers, method="GET")
+    host = urllib.parse.urlsplit(url).netloc.lower()
     for attempt in range(max_retries + 1):
+        _HOST_THROTTLE.wait(host)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
                 raw = resp.read()
@@ -85,7 +122,7 @@ def default_http_fetch(
 
 
 class ContentCache:
-    """SHA-256 content-addressed cache supporting 100% offline re-runs."""
+    """SHA-256 content-addressed cache supporting concurrent and 100% offline re-runs."""
 
     def __init__(
         self,
@@ -99,6 +136,8 @@ class ContentCache:
         self.contact_email = contact_email
         self.offline = offline
         self._fetcher = fetcher or default_http_fetch
+        self._inflight_lock = threading.Lock()
+        self._inflight: dict[str, list[Any]] = {}
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -117,17 +156,49 @@ class ContentCache:
     def _blob_path(self, digest: str) -> Path:
         return self.cache_dir / "objects" / digest[:2] / f"{digest}.blob"
 
-    def fetch(self, url: str, *, timeout: float = 30.0) -> CachedResponse:
-        """Return cached bytes or fetch, verify, and store atomically."""
+    def _read_cached(self, url: str) -> CachedResponse | None:
         idx_path = self._url_index_path(url)
-        if idx_path.exists():
+        if not idx_path.exists():
+            return None
+        try:
             meta = json.loads(idx_path.read_text(encoding="utf-8"))
             digest = str(meta["sha256"])
-            blob_path = self._blob_path(digest)
-            if blob_path.exists():
-                body = blob_path.read_bytes()
-                if sha256_bytes(body) == digest:
-                    return CachedResponse(url=url, sha256=digest, body=body, from_cache=True)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        blob_path = self._blob_path(digest)
+        if not blob_path.exists():
+            return None
+        try:
+            body = blob_path.read_bytes()
+        except OSError:
+            return None
+        if sha256_bytes(body) != digest:
+            return None
+        return CachedResponse(url=url, sha256=digest, body=body, from_cache=True)
+
+    def _acquire_inflight(self, url: str) -> threading.Lock:
+        with self._inflight_lock:
+            entry = self._inflight.get(url)
+            if entry is None:
+                lock = threading.Lock()
+                self._inflight[url] = [lock, 1]
+                return lock
+            entry[1] += 1
+            return entry[0]
+
+    def _release_inflight(self, url: str, lock: threading.Lock) -> None:
+        with self._inflight_lock:
+            entry = self._inflight.get(url)
+            if entry is not None and entry[0] is lock:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    del self._inflight[url]
+
+    def fetch(self, url: str, *, timeout: float = 30.0) -> CachedResponse:
+        """Return cached bytes or fetch once per URL across concurrent threads, storing atomically."""
+        cached = self._read_cached(url)
+        if cached is not None:
+            return cached
 
         if self.offline:
             raise FileNotFoundError(
@@ -136,14 +207,22 @@ class ContentCache:
                 "Fix: Re-run without --offline to populate the cache."
             )
 
-        body = self._fetcher(url, self._headers(), timeout)
-        digest = sha256_bytes(body)
-        write_atomic(self._blob_path(digest), body)
-        write_atomic_text(
-            idx_path,
-            canonical_json_dumps({"url": url, "sha256": digest}),
-        )
-        return CachedResponse(url=url, sha256=digest, body=body, from_cache=False)
+        lock = self._acquire_inflight(url)
+        try:
+            with lock:
+                cached = self._read_cached(url)
+                if cached is not None:
+                    return cached
+                body = self._fetcher(url, self._headers(), timeout)
+                digest = sha256_bytes(body)
+                write_atomic(self._blob_path(digest), body)
+                write_atomic_text(
+                    self._url_index_path(url),
+                    canonical_json_dumps({"url": url, "sha256": digest}),
+                )
+                return CachedResponse(url=url, sha256=digest, body=body, from_cache=False)
+        finally:
+            self._release_inflight(url, lock)
 
     def fetch_json(self, url: str, *, timeout: float = 30.0) -> tuple[dict[str, Any], str]:
         """Fetch and decode JSON, returning (parsed_dict, sha256)."""

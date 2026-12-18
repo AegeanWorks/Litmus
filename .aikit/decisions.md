@@ -16,12 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-4 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+5 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (1): 1
-- **other** (2): 2, 4
+- **other** (3): 2, 4, 5
 - **state** (1): 3
 
 <!-- adr-index:end -->
@@ -53,3 +53,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: `reproduce.py` defaulted `verified = True` for any detector/code outside its explicit branches, so `DUPLICATE_BLOCK` packs were reported VERIFIED without checking any series data, and `STATCHECK_P_MISMATCH` packs were also rubber-stamped. `verify_evidence_pack` trusted `reproduce.sha256` alone without anchoring it to `verdict.json` or `data/input.json`, so the pack could be partially edited while still passing.
 - **Decision**: Make `reproduce.py` fail closed: unsupported detector/code pairs print `UNSUPPORTED:` and exit 1. Include full `values_a`/`values_b` strings and `total_pairs` in duplicate proofs so `reproduce.py` independently reconstructs patterns (`IDENT`/`OFFSET`/`AFFINE`), `k_cells`, and `log10_fp`; include `p_normalized`, `p_operator`, and `one_tailed_allowed` in statcheck proofs and recompute p-values in pure stdlib math (regularized incomplete beta/gamma, `erfc`) to verify mismatch, gap, and verified-tier conditions. Anchor `verify_evidence_pack` to `verdict.json`'s `bundle_id`, `provenance.data_sha256` (canonical `data/input.json`), `provenance.reproduce_sha256`, `reproduce.sha256`, and the embedded `DATA_SHA256` in `reproduce.py`. Add `--include-review` to `litmus sweep`, and add direct `.zip` supplement fetching with bounded member/byte extraction.
 - **Consequences**: Every pack family the sweep can emit now fails closed on unsupported or tampered claims; tampering with `verdict.json`, `data/input.json`, or `reproduce.py` fails verification. Duplicate finding IDs change because proofs now carry full series strings (packs are regenerated on demand). The 50-paper offline replay still reproduces the single verified GRIM pack (`bcec75bcdf26`) and the stronger verifier passes it; 8 new tests bring the suite to 77 tests.
+
+### ADR-005: Concurrent paper audits, cache deduplication, and multi-query batch runs
+- **Date**: 2026-12-18
+- **Status**: Accepted
+- **Context**: `run_sweep` audited papers one at a time (`for record in selected`), so live sweeps spent most wall-clock time waiting on sequential HTTP calls. Concurrent use also needed duplicate-fetch protection, polite per-host request spacing to avoid NCBI/Crossref 429s, atomic PNG card writes, and a way to run multiple analysis queries concurrently without sharing output directories.
+- **Decision**: Add `run_sweep(..., workers=N)` (default 1 in the library; `litmus sweep --workers` defaults to 4) using `ThreadPoolExecutor` and `executor.map` to preserve deterministic summary order. Make `ContentCache` thread-safe with an in-flight per-URL lock/refcount so concurrent threads fetch each URL once, keep atomic temp-file cache stores, and add a thread-safe per-host `_HostThrottle` in `default_http_fetch` (NCBI E-utilities 0.34s spacing, 0.05–0.1s for Crossref/OpenAlex/Europe PMC/PLOS/Springer). Write evidence card PNGs atomically. Add `run_batch` and `litmus batch <manifest.json> --workers N` to run multiple sweep jobs concurrently against a shared cache, isolate each job in `<out>/<id>`, support per-job overrides (`limit`, `source`, `max_citations`, `render_card`, `check_suppl`, `include_review`, `full_seeds`), and record per-job success/failure in JSON.
+- **Consequences**: Live sweeps can overlap HTTPS latency across papers/jobs instead of serializing it; the 50-paper cached offline replay returns the same 49 audited papers, 1 verified GRIM pack, and identical order with `workers=4` (31.6s vs 35.1s sequential; cached CPU-heavy work is GIL-bound, so process-based parallelism remains a future option for CPU-bound offline corpora). New concurrency tests cover parallel paper order, cache single-fetch dedupe, batch concurrency/isolation, CLI defaults, and manifest usage errors; suite is 84 tests. Cost: per-host throttling limits raw request rate by design, and `out_dir` is shared only via deterministic pack IDs when multiple CLI runs write to the same output directory.

@@ -27,7 +27,10 @@ PYTHONPATH=src python -m litmus.cli thread-approve findings/<finding_id> --revie
 PYTHONPATH=src python -m litmus.cli check-doi 10.1016/s0140-6736(97)11096-0
 
 # Sweep recent open-access papers (Europe PMC / NCBI PMC / OpenAlex) and emit verified evidence packs + PNG cards
-PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --max-citations 0 --render-card
+PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --workers 4 --max-citations 0 --render-card
+
+# Run multiple independent queries concurrently from a JSON manifest (shared cache, isolated <out>/<id> dirs)
+PYTHONPATH=src python -m litmus.cli batch jobs.json --workers 4
 ```
 
 `litmus sweep` also fetches publisher-hosted supplementary tables directly from JATS hrefs for PLOS
@@ -41,6 +44,29 @@ Pass `--full-seeds` to scan the full PRNG seed bank (0–1000, 1990–2026, magi
 compact seed bank, `--include-review` to also write packs for `NEEDS_HUMAN_REVIEW` findings (never
 auto-posted), and `--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER,
 duplicates, statcheck) without bibliography verification.
+
+### Concurrent analysis
+- `sweep --workers N` audits up to N papers at once with a thread pool and preserves deterministic
+  input order in the JSON summary (`workers` field reports the requested count; default 4 in the
+  CLI, 1 in the library).
+- `batch jobs.json --workers N` runs multiple sweep queries concurrently; each job gets its own
+  `<out>/<id>` directory and supports per-job overrides for `limit`, `source`, `max_citations`,
+  `render_card`, `check_suppl`, `include_review`, and `full_seeds`. A failing job is isolated in the
+  JSON report (`jobs_failed`) while other jobs continue.
+- The content-addressed SHA-256 cache is safe for concurrent threads and processes: atomic
+  temp-file writes, per-URL in-flight deduplication inside one process, and a thread-safe per-host
+  throttle (`eutils.ncbi.nlm.nih.gov` at 3 req/s without an API key) avoid duplicate downloads and
+  429 storms. Evidence Pack files and PNG cards are written atomically.
+
+Example `jobs.json`:
+```json
+{
+  "jobs": [
+    {"id": "plos-2026", "query": "\"PLoS One\"[journal] AND 2025:2026[pdat] AND open access[filter]", "limit": 25, "source": "ncbi"},
+    {"id": "scirep-2026", "query": "\"Scientific Reports\"[journal] AND 2025:2026[pdat] AND open access[filter]", "limit": 25, "source": "ncbi"}
+  ]
+}
+```
 
 Evidence Pack verification is fail-closed: `evidence.py` checks `verdict.json`'s `bundle_id` and
 provenance hashes against `data/input.json`, `reproduce.sha256`, and the embedded data hash in
@@ -77,9 +103,9 @@ litmus/
 │       ├── io_utils.py       <- Atomic writes (temp+fsync+replace), SHA-256, canonical JSON
 │       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/DOCX loader (panel-splitting merged-cell blocks)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
-│       ├── ingest.py         <- SHA-256 cache + Europe PMC, Crossref (`updated-by`), OpenAlex ($0), direct PLOS multi-journal/Springer/DOCX supplements
+│       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer supplements
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
-│       ├── sweep.py          <- End-to-end fixed-window discovery -> retraction gate -> JATS/supplements -> detector sweep engine
+│       ├── sweep.py          <- Fixed-window discovery -> retraction gate -> JATS/supplements -> concurrent worker-pool sweep & batch engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports
 │       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib), chunked 1536-value windows & full/compact seed banks
@@ -88,9 +114,9 @@ litmus/
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   └── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors
-│       ├── render.py         <- Dark-theme 1200x675 AegeanWorks PNG evidence card renderer
+│       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
-│       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi, sweep)
+│       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi, sweep, batch)
 ├── tests/                    <- Offline unit & end-to-end tests
 ├── demo.py                   <- AI-compat scripted drive (WORLD-DELTA lines)
 ├── inventory.py              <- AI-compat control inventory

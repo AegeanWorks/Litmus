@@ -156,10 +156,14 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             source=args.source,
             full_seeds=args.full_seeds,
             include_review=args.include_review,
+            workers=args.workers,
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
         return 3
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     except (urllib.error.URLError, TimeoutError) as exc:
         if isinstance(exc, urllib.error.HTTPError):
             exc.close()
@@ -172,6 +176,74 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(summary, indent=2))
     return 0
+
+
+def _cmd_batch(args: argparse.Namespace) -> int:
+    import urllib.error
+
+    from litmus.sweep import run_batch
+
+    manifest_path = Path(args.manifest)
+    try:
+        raw = manifest_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        print(
+            f"Error: manifest not found: {manifest_path}\n"
+            "Why: batch requires a JSON manifest file with a 'jobs' array.\n"
+            "Fix: pass a valid path, for example litmus batch jobs.json --workers 4.",
+            file=sys.stderr,
+        )
+        return 2
+    except OSError as exc:
+        print(
+            f"Error: cannot read manifest {manifest_path}: {exc}\n"
+            "Why: the manifest file must be readable UTF-8 JSON.\n"
+            "Fix: check file permissions and encoding, then retry.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        manifest = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        print(
+            f"Error: invalid JSON in {manifest_path}: {exc}\n"
+            "Why: batch manifest must be valid JSON.\n"
+            'Fix: validate the file, e.g. {"jobs": [{"id": "plos", "query": "..."}]}.',
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        summary = run_batch(
+            manifest,
+            cache_dir=Path(args.cache_dir),
+            out_dir=Path(args.out),
+            workers=args.workers,
+            contact_email=args.contact_email,
+            offline=args.offline,
+            render_card=args.render_card,
+            max_citations=args.max_citations,
+            source=args.source,
+            full_seeds=args.full_seeds,
+            include_review=args.include_review,
+        )
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except (urllib.error.URLError, TimeoutError) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
+        print(
+            f"Error: upstream API unavailable ({exc})\n"
+            "Why: at least one batch job could not reach its upstream API.\n"
+            "Fix: retry shortly, use --source ncbi or --source openalex, or pass --offline.",
+            file=sys.stderr,
+        )
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["jobs_failed"] == 0 else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -254,7 +326,56 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Also write Evidence Packs for NEEDS_HUMAN_REVIEW findings (never auto-posted)",
     )
+    p_sweep.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Concurrent paper audits within one sweep (default: 4; deterministic output order)",
+    )
     p_sweep.set_defaults(func=_cmd_sweep)
+
+    p_batch = sub.add_parser(
+        "batch", help="Run multiple sweep queries concurrently from a JSON manifest."
+    )
+    p_batch.add_argument("manifest", help="JSON manifest with a non-empty 'jobs' array")
+    p_batch.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Max concurrent batch jobs (each job audits its papers sequentially; default: 4)",
+    )
+    p_batch.add_argument("--cache-dir", default=".litmus_cache", help="Shared local SHA-256 cache dir")
+    p_batch.add_argument("--out", default="findings", help="Root output dir; each job gets <out>/<id>")
+    p_batch.add_argument(
+        "--contact-email", default="research@aegeanworks.studio", help="Polite pool contact email"
+    )
+    p_batch.add_argument("--offline", action="store_true", help="Read local cache only")
+    p_batch.add_argument(
+        "--render-card", action="store_true", help="Render 1200x675 PNG evidence cards"
+    )
+    p_batch.add_argument(
+        "--max-citations",
+        type=int,
+        default=25,
+        help="Default per-job max bibliography DOIs to verify (0 skips citation checks)",
+    )
+    p_batch.add_argument(
+        "--source",
+        choices=("auto", "ncbi", "openalex", "epmc"),
+        default="auto",
+        help="Default paper discovery source for jobs without a source override",
+    )
+    p_batch.add_argument(
+        "--full-seeds",
+        action="store_true",
+        help="Default jobs to the full PRNG seed bank instead of compact seeds",
+    )
+    p_batch.add_argument(
+        "--include-review",
+        action="store_true",
+        help="Default jobs to also writing Evidence Packs for NEEDS_HUMAN_REVIEW findings",
+    )
+    p_batch.set_defaults(func=_cmd_batch)
 
     return parser
 
