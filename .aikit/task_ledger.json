@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797627013.73763,
-    "completed_head": "466131a12b5033cbd86abfcb44703fde465c75e4",
-    "completed_tree": "c66f673156b8141dff359d08eb3b25f20ee76067",
+    "completed_at": 1797631158.05597,
+    "completed_head": "20bb5fea32222ab7e1cdec991ef56367f759173c",
+    "completed_tree": "904db2257501b588184602f4f6a844582265b0d5",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797634167.46241,
+    "lease_until": 1797638326.84153,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T11-litmus-v11-layout-clones",
-    "updated_at": 1797626967.46241,
+    "task_id": "T12-litmus-v12-grouped-and-shifted",
+    "updated_at": 1797631126.84153,
     "workspaces": [
       {
         "name": "litmus",
@@ -20,65 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] Precision hardening complete: JATS rowspan/colspan grid, summary/index/auxiliary guards, direct PLOS/Springer supplement fallback, GRIM integer-scale confirmation, statcheck floor/scientific-p guards, multi-block XLSX skip, cached PRNG streams, thread length guard; 6/6 AIKit gates passed (62/62 tests in 5.7s)",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T05-litmus-v5-precision",
-      "timestamp": 1797541489.61278,
-      "timestamp_str": "2026-12-18 00:04:49",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T05-litmus-v5-precision' completed successfully.",
-      "head": "8375ada4d13c6216d3377ec30674e9b98d0d3064",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T05-litmus-v5-precision",
-      "timestamp": 1797541568.54978,
-      "timestamp_str": "2026-12-18 00:06:08"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Restore sensitivity lost in T05: split multi-block XLSX sheets into panel blocks, add chunked PRNG scanning/full seed bank, PLOS multi-journal + DOCX supplement support, and limit-independent discovery cache; [2/2] Verify on cached 25 Nature Communications + 50-paper live sweep, update KB/ADR, pass 6/6 aikit gates, deliver",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Panels inside messy spreadsheet sheets become auditable again without verified false positives; longer series and seeds beyond 100 are covered; more PLOS journals and DOCX supplements parse with stdlib; offline replay works at any limit",
-        "mitigation": "Panel/repeated-header splitting keeps cross-panel duplicates at NEEDS_HUMAN_REVIEW, regular-grid and constant columns are skipped, offline fixtures lock each guard, and cached NatComm/live replays confirm zero verified false positives",
-        "risks": "contract: PaperTable block ids/headers and PRNG proof gains column_offset; dependency: only stdlib XML/zip + existing numpy/openpyxl; concurrency: cached numpy streams are read-only; state: cache and packs stay atomic",
-        "why": "T05 precision guards silenced real multi-block supplementary sheets and capped PRNG scanning at seed 100 and 512 values, and offline replays broke when --limit changed"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "afbac0191411d9f050b7cb08660d8790a09c3e59f77b23d28383135b0cb12dd9",
-      "status": "in_progress",
-      "task_id": "T06-litmus-v6-sensitivity",
-      "timestamp": 1797576931.54811,
-      "timestamp_str": "2026-12-18 09:55:31",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -408,6 +349,65 @@
       "task_id": "T11-litmus-v11-layout-clones",
       "timestamp": 1797627013.73763,
       "timestamp_str": "2026-12-18 23:50:13"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/3] Stitch multi-row grouped PDF headers by nearest column anchor and extend caption context; [2/3] Add offset-shifted clone detection via bounded NCC grid with spatial tile coverage and fail-closed IMAGE_SHIFTED_CLONE verification; [3/3] Update README/ADR-009, pass 119-test suite + 6/6 AIKit gates, replay cached corpus + 15-paper live Scientific Reports PDF/image hunt, deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Grouped PDF titles become readable headers (Control / Mean), shifted clones at non-stride offsets surface as review findings with verifiable packs, and live Scientific Reports audits exercise the PDF/image pipeline",
+        "mitigation": "Spatial tile coverage + high NCC/MAE/peak-margin thresholds + review-only tier; offline fixtures for grouped headers, within/cross shifted clones, unrelated textures; cached replay unchanged and live sweep 0 verified false positives",
+        "risks": "contract: PaperImage adds gray_grid/grid dims, new IMAGE_SHIFTED_CLONE code, grouped PDF headers change; dependency: scipy.signal.fftconvolve and existing numpy/Pillow; concurrency: NCC runs per-paper in workers with numpy/scipy CPU work, no shared mutable state; state: existing atomic cache/pack writes",
+        "why": "ADR-008 follow-ups: sub-16px arbitrary-offset clone alignment, multi-row PDF header stitching, and a broader live PDF corpus hunt"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "67ae792c7cc339e42a1e0bd7ff97cbe0feb590c5f13cbc43fbf2d7d4407b5637",
+      "status": "in_progress",
+      "task_id": "T12-litmus-v12-grouped-and-shifted",
+      "timestamp": 1797631083.9142,
+      "timestamp_str": "2026-12-19 00:58:03",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[3/3] v12 delivered: grouped PDF header stitching + 3-line captions, NCC offset-shifted clone detection (IMAGE_SHIFTED_CLONE review only) with spatial tile coverage and fail-closed verification; 6/6 AIKit gates passed, 119/119 tests; cached 12-paper replay unchanged (25 findings), live 15-paper Scientific Reports PDF/image sweep 15 audited in 18.6s with 0 verified false positives and 15 review findings",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T12-litmus-v12-grouped-and-shifted",
+      "timestamp": 1797631126.84153,
+      "timestamp_str": "2026-12-19 00:58:46",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T12-litmus-v12-grouped-and-shifted' completed successfully.",
+      "head": "20bb5fea32222ab7e1cdec991ef56367f759173c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T12-litmus-v12-grouped-and-shifted",
+      "timestamp": 1797631158.05597,
+      "timestamp_str": "2026-12-19 00:59:18"
     }
   ],
   "version": 1
