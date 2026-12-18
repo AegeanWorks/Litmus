@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797622329.84131,
-    "completed_head": "9c9da1b4e6f3fbcf84b5c3dffd6c872f5d425c6e",
-    "completed_tree": "fdc5120771d72cf72442bcd5b7ab19fd84a88923",
+    "completed_at": 1797627013.73763,
+    "completed_head": "466131a12b5033cbd86abfcb44703fde465c75e4",
+    "completed_tree": "c66f673156b8141dff359d08eb3b25f20ee76067",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797629479.99378,
+    "lease_until": 1797634167.46241,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T10-litmus-v10-supplements",
-    "updated_at": 1797622279.99378,
+    "task_id": "T11-litmus-v11-layout-clones",
+    "updated_at": 1797626967.46241,
     "workspaces": [
       {
         "name": "litmus",
@@ -20,65 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "checklists": "passed",
-      "description": "[2/2] Added metascience citation guard and JATS table-cell GRIM/GRIMMER extraction; 6/6 AIKit gates passed (39/39 tests in 5.6s)",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T04-litmus-v4-precision",
-      "timestamp": 1797450042.7034,
-      "timestamp_str": "2026-12-16 22:40:42",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T04-litmus-v4-precision' completed successfully.",
-      "head": "19e2343781b36bb3aacebe3efb254f2dc7c4ced4",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T04-litmus-v4-precision",
-      "timestamp": 1797450054.76525,
-      "timestamp_str": "2026-12-16 22:40:54"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Harden JATS/table/supplement/PRNG/statcheck precision guards and add direct PLOS/Springer supplement fallback; [2/2] Update KB/ADR, pass 6/6 aikit gates, verify the PLOS One GRIM pack, and deliver",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "High-precision verified anomalies with reproducible packs, direct PLOS/Springer supplement coverage, and fast cached PRNG scanning",
-        "mitigation": "Offline fixture tests for each guard, replay of cached hunts, 62-test regression suite, and aikit check litmus before delivery",
-        "risks": "contract: new PaperTable.multi_block field and supplementary URL mapping; dependency: openpyxl/numpy/scipy unchanged; concurrency: read-only cached streams; state: cache and evidence packs remain atomic",
-        "why": "Live 2025-2026 hunts exposed false-positive classes (rowspan misalignment, pooled SEM rows, continuous-scale GRIM, messy multi-block XLSX, cross-sheet copies, scientific-notation p-values) and missed publisher-hosted supplementary tables"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "dd586bccf1c91d63e36abf39bcab7cdf1fc2d73f5dcdf4fd96395ae6c8ad011e",
-      "status": "in_progress",
-      "task_id": "T05-litmus-v5-precision",
-      "timestamp": 1797541200.70387,
-      "timestamp_str": "2026-12-18 00:00:00",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -408,6 +349,65 @@
       "task_id": "T10-litmus-v10-supplements",
       "timestamp": 1797622329.84131,
       "timestamp_str": "2026-12-18 22:32:09"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/3] Add coordinate-spaced PDF table extraction (pypdf layout mode with plain fallback) and silence pypdf stderr warnings; [2/3] Add overlapping-window within-image and cross-image block clone detection with fail-closed verification, plus per-column generic PDF duplicate guard; [3/3] Update README/ADR (fix ADR-007 escape corruption), pass 115-test suite + 6/6 AIKit gates, run 20-paper live PDF/image hunt, deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Multi-word PDF headers align; repeated PDF pages and shifted/cross-image image clones surface as review findings with offline-verifiable packs; pypdf warnings no longer break JSON progress lines; correlation-matrix duplicate noise is suppressed; 4000x2250 TIFFs remain auditable",
+        "mitigation": "New v11 tests cover layout headers, layout failure fallback, shifted clone, cross-image clone, unrelated noise images, generic PDF guard; 115 tests pass; 20-paper live PLOS One hunt audited 20 papers in 102.9s with 0 verified false positives, all sampled review packs verified offline",
+        "risks": "contract: PaperImage adds block_fingerprints, layout-mode PDF extraction can change recovered headers/rows, new IMAGE_CROSS_BLOCK_DUPLICATE code; dependency: existing numpy/Pillow/pypdf only; concurrency: pypdf logger quieting is lock-protected, image/new scan deterministic; state: existing atomic writes unchanged",
+        "why": "ADR-007 follow-ups: layout-coordinate PDF tables, overlapping image-region clone detection, and a larger PDF-focused live hunt; ADR-007 text also had PowerShell backtick-escape corruption that needed cleanup"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "52edc484dd8e8e8da7bebd2367ebd091536166a8953e6779fec100fad2cae8c6",
+      "status": "in_progress",
+      "task_id": "T11-litmus-v11-layout-clones",
+      "timestamp": 1797626947.20992,
+      "timestamp_str": "2026-12-18 23:49:07",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[3/3] v11 delivered: pypdf layout-mode PDF tables with fallback + quiet logger, overlapping 16px-stride image block scanning with cross-image clone findings and fail-closed verification, per-column generic PDF duplicate guard, restored ADR-007 text + ADR-008; 6/6 AIKit gates passed, 115/115 tests; 20-paper live PLOS One sweep with --check-images: 20 audited, 0 verified false positives, 29 review findings, no stderr noise; sampled review packs verified offline",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T11-litmus-v11-layout-clones",
+      "timestamp": 1797626967.46241,
+      "timestamp_str": "2026-12-18 23:49:27",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T11-litmus-v11-layout-clones' completed successfully.",
+      "head": "466131a12b5033cbd86abfcb44703fde465c75e4",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T11-litmus-v11-layout-clones",
+      "timestamp": 1797627013.73763,
+      "timestamp_str": "2026-12-18 23:50:13"
     }
   ],
   "version": 1
