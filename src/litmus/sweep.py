@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import tempfile
@@ -17,6 +18,7 @@ from litmus.detectors import (
     check_grimmer,
     check_test_statistic,
     detect_duplicate_blocks,
+    detect_image_anomalies,
     detect_prng_in_table,
 )
 from litmus.detectors.citations import evaluate_citation
@@ -28,6 +30,7 @@ from litmus.ingest import (
     extract_crossref_retractions,
     extract_tables_from_suppl_zip,
     fetch_crossref_work,
+    fetch_direct_suppl_images,
     fetch_direct_suppl_tables,
     fetch_ncbi_pmc_xml,
     fetch_openalex_work,
@@ -45,8 +48,22 @@ from litmus.jats import (
     extract_suppl_hrefs,
     extract_table_grim_triples,
 )
-from litmus.models import CitationRecord, ConfidenceTier, Finding, PaperDocument, PaperTable
+from litmus.models import (
+    CitationRecord,
+    ConfidenceTier,
+    Finding,
+    PaperDocument,
+    PaperImage,
+    PaperTable,
+)
 from litmus.render import render_evidence_card
+from litmus.sweep_executor import (
+    normalize_executor,
+    normalize_seed_max,
+    normalize_workers,
+    run_paper_audits,
+)
+from litmus.sweep_state import ProgressCallback
 from litmus.xthreads import draft_thread_for_pack
 
 _EPMC_REST_BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest"
@@ -202,11 +219,17 @@ def _already_retracted_result(
         "status": "already_retracted",
         "retraction_notices": retraction_notices,
         "tables_count": 0,
+        "images_count": 0,
         "citations_count": 0,
         "stat_claims_count": 0,
         "findings_count": 0,
         "verified_count": 0,
         "review_count": 0,
+        "corroboration": {
+            "verified_classes": [],
+            "independent_classes_count": 0,
+            "corroborated": False,
+        },
         "findings": [],
         "packs": [],
         "warnings": warnings,
@@ -376,6 +399,70 @@ def _audit_table_grim(tables: tuple[PaperTable, ...]) -> list[Finding]:
     return findings
 
 
+_ANOMALY_CLASSES = {
+    "GRIM": "numeric_impossibility",
+    "GRIM_PCT": "numeric_impossibility",
+    "GRIMMER": "numeric_impossibility",
+    "STATCHECK": "numeric_impossibility",
+    "PRNG_SEED": "synthetic_sequence",
+    "DUPLICATE_BLOCK": "duplicated_data",
+    "IMAGE_FORENSICS": "image_duplication",
+    "CITATIONS": "citation_integrity",
+}
+
+
+def _anomaly_class(detector: str) -> str:
+    return _ANOMALY_CLASSES.get(detector, detector.lower())
+
+
+def _apply_corroboration(
+    findings: list[Finding],
+    *,
+    require_corroboration: bool,
+) -> list[Finding]:
+    """Downgrade verified findings to review unless >= 2 independent anomaly classes agree."""
+    verified_classes = {
+        _anomaly_class(f.detector)
+        for f in findings
+        if f.tier == ConfidenceTier.VERIFIED_ANOMALY
+    }
+    if not require_corroboration or len(verified_classes) >= 2:
+        return findings
+    return [
+        dataclasses.replace(f, tier=ConfidenceTier.NEEDS_HUMAN_REVIEW, public_eligible=False)
+        if f.tier == ConfidenceTier.VERIFIED_ANOMALY
+        else f
+        for f in findings
+    ]
+
+
+def _corroboration_metadata(findings: list[Finding]) -> list[dict[str, Any]]:
+    """Attach independent anomaly-class corroboration metadata to each finding."""
+    verified_classes = sorted(
+        {
+            _anomaly_class(f.detector)
+            for f in findings
+            if f.tier == ConfidenceTier.VERIFIED_ANOMALY
+        }
+    )
+    metadata: list[dict[str, Any]] = []
+    for finding in findings:
+        clazz = _anomaly_class(finding.detector)
+        if finding.tier == ConfidenceTier.VERIFIED_ANOMALY:
+            corroborated = len(verified_classes) >= 2
+        else:
+            corroborated = any(item != clazz for item in verified_classes)
+        metadata.append(
+            {
+                "evidence_class": clazz,
+                "supported_classes": list(verified_classes),
+                "corroboration_count": len(verified_classes),
+                "corroborated": corroborated,
+            }
+        )
+    return metadata
+
+
 def audit_paper_from_epmc_record(
     record: dict[str, Any],
     cache: ContentCache,
@@ -386,8 +473,11 @@ def audit_paper_from_epmc_record(
     check_suppl: bool = True,
     include_review: bool = False,
     full_seeds: bool = False,
+    check_images: bool = False,
+    require_corroboration: bool = False,
+    seed_max: int | None = None,
 ) -> dict[str, Any]:
-    """Audit a single Europe PMC record across JATS full text, suppl tables, and citations."""
+    """Audit a single Europe PMC record across JATS full text, suppl tables, images, and citations."""
     out_root = Path(out_dir)
     doi = str(record.get("doi") or "").strip()
     pmcid = str(record.get("pmcid") or "").strip()
@@ -476,15 +566,35 @@ def audit_paper_from_epmc_record(
         source_urls.extend(direct_urls)
         warnings.extend(direct_warnings)
 
+    images: tuple[PaperImage, ...] = ()
+    if check_images and suppl_hrefs:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            fetched_images, image_urls, image_warnings = fetch_direct_suppl_images(
+                cache,
+                doi,
+                suppl_hrefs,
+                Path(tmp_dir),
+            )
+        images = fetched_images
+        source_urls.extend(image_urls)
+        warnings.extend(image_warnings)
+
     all_tables = jats_tables + suppl_tables
     findings: list[Finding] = []
-    seed_override = default_seed_bank(compact=False) if full_seeds else None
+    if seed_max is not None:
+        seed_override = default_seed_bank(compact=not full_seeds, seed_max=seed_max)
+    elif full_seeds:
+        seed_override = default_seed_bank(compact=False)
+    else:
+        seed_override = None
     for table in all_tables:
         findings.extend(
             detect_prng_in_table(table, paper_text=paper_text, seeds=seed_override)
         )
     if all_tables:
         findings.extend(detect_duplicate_blocks(all_tables))
+    if images:
+        findings.extend(detect_image_anomalies(images))
     findings.extend(_audit_table_grim(jats_tables))
     findings.extend(_audit_stat_claims(stat_claims))
     findings.extend(
@@ -496,6 +606,15 @@ def audit_paper_from_epmc_record(
             paper_journal=journal,
             paper_abstract=abstract,
         )
+    )
+    findings = _apply_corroboration(findings, require_corroboration=require_corroboration)
+    corroboration_meta = _corroboration_metadata(findings)
+    verified_classes = sorted(
+        {
+            _anomaly_class(f.detector)
+            for f in findings
+            if f.tier == ConfidenceTier.VERIFIED_ANOMALY
+        }
     )
 
     paper_doc = PaperDocument(
@@ -535,11 +654,17 @@ def audit_paper_from_epmc_record(
         "status": "audited",
         "retraction_notices": [],
         "tables_count": len(all_tables),
+        "images_count": len(images),
         "citations_count": len(citations),
         "stat_claims_count": len(stat_claims),
         "findings_count": len(findings),
         "verified_count": sum(1 for f in findings if f.tier == ConfidenceTier.VERIFIED_ANOMALY),
         "review_count": sum(1 for f in findings if f.tier == ConfidenceTier.NEEDS_HUMAN_REVIEW),
+        "corroboration": {
+            "verified_classes": verified_classes,
+            "independent_classes_count": len(verified_classes),
+            "corroborated": len(verified_classes) >= 2,
+        },
         "findings": [
             {
                 "detector": f.detector,
@@ -548,8 +673,9 @@ def audit_paper_from_epmc_record(
                 "location": f.location,
                 "summary": f.summary,
                 "public_eligible": f.public_eligible,
+                **meta,
             }
-            for f in findings
+            for f, meta in zip(findings, corroboration_meta)
         ],
         "packs": packs,
         "warnings": warnings,
@@ -640,14 +766,17 @@ def _discover_records(
         return _discover_ncbi_records(cache, query, limit)
 
 
-def _normalize_workers(workers: int) -> int:
-    if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
-        raise ValueError(
-            f"Invalid worker count: {workers!r}\n"
-            "Why: concurrent analysis needs at least one worker.\n"
-            "Fix: pass workers=N with N >= 1 (for example --workers 4)."
-        )
-    return workers
+def _process_audit_payload(
+    payload: tuple[dict[str, Any], str, str, bool, str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Module-level picklable worker for ProcessPoolExecutor."""
+    record, out_dir_str, cache_dir_str, offline, contact_email, options = payload
+    cache = ContentCache(
+        Path(cache_dir_str),
+        contact_email=contact_email,
+        offline=offline,
+    )
+    return audit_paper_from_epmc_record(record, cache, Path(out_dir_str), **options)
 
 
 def run_sweep(
@@ -667,9 +796,18 @@ def run_sweep(
     full_seeds: bool = False,
     workers: int = 1,
     cache: ContentCache | None = None,
+    executor: str = "thread",
+    check_images: bool = False,
+    require_corroboration: bool = False,
+    seed_max: int | None = None,
+    resume: bool = False,
+    state_path: Path | None = None,
+    progress_cb: ProgressCallback | None = None,
 ) -> dict[str, Any]:
-    """Search open-access literature and audit matching papers, optionally concurrently."""
-    worker_count = _normalize_workers(workers)
+    """Search open-access literature and audit matching papers with optional concurrency/resume."""
+    worker_count = normalize_workers(workers)
+    executor_name = normalize_executor(executor)
+    normalized_seed_max = normalize_seed_max(seed_max)
     active_cache = cache or ContentCache(
         Path(cache_dir),
         contact_email=contact_email,
@@ -686,29 +824,44 @@ def run_sweep(
         source=source,
     )
     selected = records[: max(0, limit)]
+    options: dict[str, Any] = {
+        "render_card": render_card,
+        "max_citations": max_citations,
+        "check_suppl": check_suppl,
+        "include_review": include_review,
+        "full_seeds": full_seeds,
+        "check_images": check_images,
+        "require_corroboration": require_corroboration,
+        "seed_max": normalized_seed_max,
+    }
 
     def _audit_record(record: dict[str, Any]) -> dict[str, Any]:
         return audit_paper_from_epmc_record(
             record,
             active_cache,
             out_root,
-            render_card=render_card,
-            max_citations=max_citations,
-            check_suppl=check_suppl,
-            include_review=include_review,
-            full_seeds=full_seeds,
+            **options,
         )
 
-    paper_results: list[dict[str, Any]] = []
-    if worker_count <= 1 or len(selected) <= 1:
-        for record in selected:
-            paper_results.append(_audit_record(record))
-    else:
-        with ThreadPoolExecutor(
-            max_workers=min(worker_count, len(selected)),
-            thread_name_prefix="litmus",
-        ) as pool:
-            paper_results = list(pool.map(_audit_record, selected))
+    paper_results, resumed_count = run_paper_audits(
+        selected,
+        _audit_record,
+        query=query,
+        source=active_source,
+        out_dir=out_root,
+        cache_dir=Path(cache_dir),
+        offline=offline,
+        contact_email=contact_email,
+        options=options,
+        workers=worker_count,
+        executor=executor_name,
+        fetcher_provided=fetcher is not None,
+        shared_cache=cache,
+        process_fn=_process_audit_payload,
+        resume=resume,
+        state_path=state_path,
+        progress_cb=progress_cb,
+    )
 
     all_packs = [p for res in paper_results for p in res["packs"]]
     verified_findings = [
@@ -730,6 +883,8 @@ def run_sweep(
         "verified_findings_count": len(verified_findings),
         "verified_findings": verified_findings,
         "workers": worker_count,
+        "executor": executor_name,
+        "resumed_papers": resumed_count,
         "packs": all_packs,
         "papers": paper_results,
     }
@@ -791,6 +946,11 @@ def _job_int_option(job: dict[str, Any], key: str, default: int) -> int:
     return raw
 
 
+def _job_seed_max_option(job: dict[str, Any], default: int | None) -> int | None:
+    raw = job.get("seed_max", default)
+    return normalize_seed_max(raw)
+
+
 def run_batch(
     jobs: list[dict[str, Any]] | dict[str, Any],
     *,
@@ -806,9 +966,17 @@ def run_batch(
     include_review: bool = False,
     source: str = "auto",
     full_seeds: bool = False,
+    executor: str = "thread",
+    check_images: bool = False,
+    require_corroboration: bool = False,
+    seed_max: int | None = None,
+    resume: bool = False,
+    progress_cb: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Run multiple independent sweep queries concurrently in isolated output subdirectories."""
-    worker_count = _normalize_workers(workers)
+    worker_count = normalize_workers(workers)
+    default_executor = normalize_executor(executor)
+    normalize_seed_max(seed_max)
     normalized = _normalize_batch_jobs(jobs)
     cache_path = Path(cache_dir)
     out_root = Path(out_dir)
@@ -827,11 +995,27 @@ def run_batch(
         try:
             job_limit = _job_int_option(options, "limit", 10)
             job_max_citations = _job_int_option(options, "max_citations", max_citations)
+            job_workers = _job_int_option(options, "workers", 1)
             job_source = str(options.get("source", source))
+            job_executor = str(options.get("executor", default_executor))
             job_render_card = bool(options.get("render_card", render_card))
             job_check_suppl = bool(options.get("check_suppl", check_suppl))
+            job_check_images = bool(options.get("check_images", check_images))
             job_include_review = bool(options.get("include_review", include_review))
             job_full_seeds = bool(options.get("full_seeds", full_seeds))
+            job_require_corroboration = bool(
+                options.get("require_corroboration", require_corroboration)
+            )
+            job_seed_max = _job_seed_max_option(options, seed_max)
+            job_resume = bool(options.get("resume", resume))
+
+            def _job_progress(event: dict[str, Any]) -> None:
+                if progress_cb is not None:
+                    progress_cb({"job_id": job_id, **event})
+
+            job_cache = (
+                shared_cache if normalize_executor(job_executor) == "thread" else None
+            )
             summary = run_sweep(
                 entry["query"],
                 limit=job_limit,
@@ -846,8 +1030,14 @@ def run_batch(
                 include_review=job_include_review,
                 source=job_source,
                 full_seeds=job_full_seeds,
-                workers=1,
-                cache=shared_cache,
+                workers=job_workers,
+                cache=job_cache,
+                executor=job_executor,
+                check_images=job_check_images,
+                require_corroboration=job_require_corroboration,
+                seed_max=job_seed_max,
+                resume=job_resume,
+                progress_cb=_job_progress if progress_cb is not None else None,
             )
         except Exception as exc:
             return {
@@ -881,5 +1071,6 @@ def run_batch(
         "jobs_ok": sum(1 for item in results if item["status"] == "ok"),
         "jobs_failed": sum(1 for item in results if item["status"] == "failed"),
         "workers": worker_count,
+        "executor": default_executor,
         "jobs": results,
     }

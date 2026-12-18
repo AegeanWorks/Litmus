@@ -61,6 +61,21 @@ class PaperTable:
 
 
 @dataclass(frozen=True)
+class PaperImage:
+    """Perceptual and pixel fingerprints for one supplementary image."""
+
+    image_id: str
+    source_file: str
+    source_sha256: str
+    width: int
+    height: int
+    pixel_sha256: str
+    dhash: str
+    block_size: int = 32
+    identical_block_pairs: tuple[tuple[int, int, int, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class CitationRecord:
     """A bibliography entry extracted from a paper."""
 

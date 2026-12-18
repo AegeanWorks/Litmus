@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import math
 import re
+import struct
 import xml.etree.ElementTree as ET
 import zipfile
 from decimal import Decimal, InvalidOperation
@@ -400,6 +401,63 @@ def _split_sheet_blocks(
     return tuple(blocks)
 
 
+def _tables_from_sheet_rows(
+    raw_rows: list[tuple[str, ...]],
+    *,
+    stem: str,
+    sheet_name: str,
+    file_hash: str,
+    source_file: str,
+    caption: str,
+    surrounding_text: str,
+) -> tuple[PaperTable, ...]:
+    """Convert non-empty sheet rows into simple or block-split PaperTables."""
+    if not raw_rows:
+        return ()
+    headers = raw_rows[0]
+    data_rows = tuple(raw_rows[1:]) if len(raw_rows) > 1 else ()
+    trimmed = list(headers)
+    while trimmed and not trimmed[-1]:
+        trimmed.pop()
+    while trimmed and not trimmed[0]:
+        trimmed.pop(0)
+    has_internal_gaps = any(not cell for cell in trimmed)
+    single_banner = (
+        len(trimmed) == 1
+        and any(
+            len([cell for cell in row if cell]) > 1 for row in raw_rows[1:]
+        )
+    )
+    top_counts = [len([cell for cell in row if cell]) for row in raw_rows[:3]]
+    widening = bool(top_counts) and max(top_counts[1:] or [0]) > top_counts[0]
+    multi_block = has_internal_gaps or single_banner or widening
+    if multi_block:
+        blocks = _split_sheet_blocks(
+            raw_rows,
+            stem=stem,
+            sheet_name=sheet_name,
+            file_hash=file_hash,
+            source_file=source_file,
+            caption=caption,
+            surrounding_text=surrounding_text,
+        )
+        if blocks:
+            return blocks
+    return (
+        PaperTable(
+            table_id=f"{stem}:{sheet_name}",
+            source_file=source_file,
+            source_sha256=file_hash,
+            headers=headers,
+            rows=data_rows,
+            caption=caption,
+            surrounding_text=surrounding_text,
+            sheet_name=sheet_name,
+            multi_block=multi_block,
+        ),
+    )
+
+
 def load_xlsx_tables(
     path: Path,
     *,
@@ -420,27 +478,8 @@ def load_xlsx_tables(
                 cells = tuple("" if cell is None else str(cell).strip() for cell in row)
                 if any(cells):
                     raw_rows.append(cells)
-            if not raw_rows:
-                continue
-            headers = raw_rows[0]
-            data_rows = tuple(raw_rows[1:]) if len(raw_rows) > 1 else ()
-            trimmed = list(headers)
-            while trimmed and not trimmed[-1]:
-                trimmed.pop()
-            while trimmed and not trimmed[0]:
-                trimmed.pop(0)
-            has_internal_gaps = any(not cell for cell in trimmed)
-            single_banner = (
-                len(trimmed) == 1
-                and any(
-                    len([cell for cell in row if cell]) > 1 for row in raw_rows[1:]
-                )
-            )
-            top_counts = [len([cell for cell in row if cell]) for row in raw_rows[:3]]
-            widening = bool(top_counts) and max(top_counts[1:] or [0]) > top_counts[0]
-            multi_block = has_internal_gaps or single_banner or widening
-            if multi_block:
-                blocks = _split_sheet_blocks(
+            tables.extend(
+                _tables_from_sheet_rows(
                     raw_rows,
                     stem=path.stem,
                     sheet_name=sheet_name,
@@ -449,24 +488,103 @@ def load_xlsx_tables(
                     caption=caption,
                     surrounding_text=surrounding_text,
                 )
-                if blocks:
-                    tables.extend(blocks)
-                    continue
-            tables.append(
-                PaperTable(
-                    table_id=f"{path.stem}:{sheet_name}",
-                    source_file=path.name,
-                    source_sha256=file_hash,
-                    headers=headers,
-                    rows=data_rows,
-                    caption=caption,
-                    surrounding_text=surrounding_text,
-                    sheet_name=sheet_name,
-                    multi_block=multi_block,
-                )
             )
     finally:
         workbook.close()
+    return tuple(tables)
+
+
+def _xls_cell_text(cell) -> str:
+    import xlrd
+
+    if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+        return ""
+    if cell.ctype == xlrd.XL_CELL_NUMBER:
+        value = float(cell.value)
+        return str(int(value)) if value.is_integer() else repr(value)
+    if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+        return "TRUE" if cell.value else "FALSE"
+    return str(cell.value).strip()
+
+
+def _load_delimited_xls_fallback(
+    path: Path,
+    *,
+    caption: str,
+    surrounding_text: str,
+) -> tuple[PaperTable, ...]:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"Unsupported table format: {path.name} is neither BIFF .xls nor UTF-8 text"
+        ) from exc
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise ValueError(f"Empty .xls supplement: {path.name}")
+    delimiter = "\t" if "\t" in lines[0] else ","
+    reader = csv.reader(lines, delimiter=delimiter)
+    raw_rows = [tuple(cell.strip() for cell in row) for row in reader if any(c.strip() for c in row)]
+    headers = raw_rows[0] if raw_rows else ()
+    data_rows = tuple(raw_rows[1:]) if len(raw_rows) > 1 else ()
+    return (
+        PaperTable(
+            table_id=path.stem,
+            source_file=path.name,
+            source_sha256=sha256_file(path),
+            headers=headers,
+            rows=data_rows,
+            caption=caption,
+            surrounding_text=surrounding_text,
+        ),
+    )
+
+
+def load_xls_tables(
+    path: Path,
+    *,
+    caption: str = "",
+    surrounding_text: str = "",
+) -> tuple[PaperTable, ...]:
+    """Load legacy Excel .xls worksheets via xlrd, falling back to delimited UTF-8 text."""
+    try:
+        import xlrd
+    except ImportError:
+        return _load_delimited_xls_fallback(
+            path, caption=caption, surrounding_text=surrounding_text
+        )
+    try:
+        workbook = xlrd.open_workbook(path, on_demand=True)
+    except (OSError, ValueError, struct.error, xlrd.biffh.XLRDError):
+        return _load_delimited_xls_fallback(
+            path, caption=caption, surrounding_text=surrounding_text
+        )
+    file_hash = sha256_file(path)
+    tables: list[PaperTable] = []
+    try:
+        for sheet_name in workbook.sheet_names():
+            sheet = workbook.sheet_by_name(sheet_name)
+            raw_rows: list[tuple[str, ...]] = []
+            for row_idx in range(sheet.nrows):
+                cells = tuple(
+                    _xls_cell_text(sheet.cell(row_idx, col_idx))
+                    for col_idx in range(sheet.ncols)
+                )
+                if any(cells):
+                    raw_rows.append(cells)
+            tables.extend(
+                _tables_from_sheet_rows(
+                    raw_rows,
+                    stem=path.stem,
+                    sheet_name=sheet_name,
+                    file_hash=file_hash,
+                    source_file=path.name,
+                    caption=caption,
+                    surrounding_text=surrounding_text,
+                )
+            )
+    finally:
+        workbook.release_resources()
     return tuple(tables)
 
 
@@ -535,7 +653,7 @@ def load_tables_from_path(
     caption: str = "",
     surrounding_text: str = "",
 ) -> tuple[PaperTable, ...]:
-    """Dispatch table loading by file extension (.csv, .tsv, .xlsx, .docx)."""
+    """Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx)."""
     suffix = path.suffix.lower()
     if suffix in {".csv", ".tsv"}:
         return (
@@ -551,6 +669,12 @@ def load_tables_from_path(
             caption=caption,
             surrounding_text=surrounding_text,
         )
+    if suffix == ".xls":
+        return load_xls_tables(
+            path,
+            caption=caption,
+            surrounding_text=surrounding_text,
+        )
     if suffix == ".docx":
         return load_docx_tables(
             path,
@@ -558,5 +682,5 @@ def load_tables_from_path(
             surrounding_text=surrounding_text,
         )
     raise ValueError(
-        f"Unsupported table format: {path.suffix!r} (expected .csv, .tsv, .xlsx, or .docx)"
+        f"Unsupported table format: {path.suffix!r} (expected .csv, .tsv, .xlsx, .xls, or .docx)"
     )

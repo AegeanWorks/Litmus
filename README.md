@@ -6,7 +6,7 @@ Local-first scientific data forensics: audit peer-reviewed papers for PRNG-seede
 
 ## ⚡ 30-Second Cold-Start Quick Reference
 
-- **Runtime Prerequisites**: Python 3.11+ (`numpy`, `scipy`, `Pillow`, `openpyxl` declared in `pyproject.toml`)
+- **Runtime Prerequisites**: Python 3.11+ (`numpy`, `scipy`, `Pillow`, `openpyxl`, `xlrd` declared in `pyproject.toml`)
 - **Canonical Regression Shield Gate**:
 ```bash
 python -m unittest discover -s tests
@@ -14,7 +14,7 @@ python -m unittest discover -s tests
 
 ### Quick CLI Usage
 ```bash
-# Audit a supplementary CSV/TSV/XLSX/DOCX table and emit reproducible evidence packs + PNG card + X thread draft
+# Audit a supplementary CSV/TSV/XLSX/XLS/DOCX table and emit reproducible evidence packs + PNG card + X thread draft
 PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/example --title "Paper Title" --journal "Nature" --year 2026 --render-card
 
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
@@ -29,8 +29,11 @@ PYTHONPATH=src python -m litmus.cli check-doi 10.1016/s0140-6736(97)11096-0
 # Sweep recent open-access papers (Europe PMC / NCBI PMC / OpenAlex) and emit verified evidence packs + PNG cards
 PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --workers 4 --max-citations 0 --render-card
 
+# Resumable, observable, CPU-capable sweep: process workers + checkpoints + JSON progress + R PRNG/seeds + images
+PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --workers 4 --executor process --resume --progress --seed-max 200 --check-images --require-corroboration
+
 # Run multiple independent queries concurrently from a JSON manifest (shared cache, isolated <out>/<id> dirs)
-PYTHONPATH=src python -m litmus.cli batch jobs.json --workers 4
+PYTHONPATH=src python -m litmus.cli batch jobs.json --workers 4 --executor thread --resume --progress
 ```
 
 `litmus sweep` also fetches publisher-hosted supplementary tables directly from JATS hrefs for PLOS
@@ -49,14 +52,53 @@ duplicates, statcheck) without bibliography verification.
 - `sweep --workers N` audits up to N papers at once with a thread pool and preserves deterministic
   input order in the JSON summary (`workers` field reports the requested count; default 4 in the
   CLI, 1 in the library).
+- `sweep --executor process` switches the worker pool to spawned processes for CPU-bound offline
+  corpora (numpy/Pillow work releases the GIL poorly); `process` cannot combine with a custom Python
+  fetcher callable or an in-memory shared `ContentCache`.
 - `batch jobs.json --workers N` runs multiple sweep queries concurrently; each job gets its own
   `<out>/<id>` directory and supports per-job overrides for `limit`, `source`, `max_citations`,
-  `render_card`, `check_suppl`, `include_review`, and `full_seeds`. A failing job is isolated in the
-  JSON report (`jobs_failed`) while other jobs continue.
+  `render_card`, `check_suppl`, `include_review`, `full_seeds`, `check_images`,
+  `require_corroboration`, `seed_max`, `executor`, `workers`, and `resume`. A failing job is isolated
+  in the JSON report (`jobs_failed`) while other jobs continue.
 - The content-addressed SHA-256 cache is safe for concurrent threads and processes: atomic
   temp-file writes, per-URL in-flight deduplication inside one process, and a thread-safe per-host
   throttle (`eutils.ncbi.nlm.nih.gov` at 3 req/s without an API key) avoid duplicate downloads and
   429 storms. Evidence Pack files and PNG cards are written atomically.
+
+### Resumable sweeps and progress
+- `sweep --resume` (or `--state-file PATH`) keeps an append-only JSONL checkpoint of completed
+  paper results (`<out>/.litmus_state.jsonl` by default). Re-running the same query/source resumes:
+  completed papers are loaded from the checkpoint (`resumed_papers` in the summary) and only the
+  remaining papers are fetched/audited. Newly finished papers are appended and fsynced immediately,
+  so an interrupted run loses at most the in-flight papers. A checkpoint from a different
+  query/source is refused with `Why:`/`Fix:` guidance.
+- `--progress` prints one JSON event per line to stderr: `sweep_start`, `paper_done` (or
+  `paper_resumed`), and `sweep_done`. Library callers can pass `progress_cb=` to `run_sweep` /
+  `run_batch`.
+
+### Corroboration scoring
+Every finding carries `evidence_class` (`numeric_impossibility`, `synthetic_sequence`,
+`duplicated_data`, `image_duplication`, `citation_integrity`), `supported_classes`,
+`corroboration_count`, and `corroborated`. The paper result includes a `corroboration` block. By
+default this metadata is advisory; pass `--require-corroboration` (or
+`require_corroboration=True`) to downgrade any `VERIFIED_ANOMALY` to `NEEDS_HUMAN_REVIEW` unless
+at least two distinct independent anomaly classes agree in the same paper (e.g. GRIM + PRNG;
+GRIM + GRIMMER count as one class).
+
+### Additional coverage
+- **PRNG families:** NumPy PCG64, NumPy MT19937 (also compatible with MATLAB `rng(seed,'twister')`
+  for non-zero seeds, with 5489 included for default twister streams), Python stdlib `random`, and a
+  verified implementation of R `set.seed(seed)` + `runif` (`r_mt19937` uniform) and `rnorm`
+  (`r_mt19937` normal via R's two-uniform inversion + Acklam qnorm). `--seed-max N` scans seeds
+  `0..N` plus magic seeds on top of `--full-seeds`.
+- **Legacy Excel:** `.xls` supplements are parsed with `xlrd` (legacy BIFF workbooks) and fall back
+  to tab/comma UTF-8 text when a `.xls` file is actually a text export.
+- **Image forensics (`--check-images`):** direct supplementary images (`.png`, `.jpg`, `.tif`,
+  `.bmp`, `.gif`) from PLOS/Springer JATS hrefs are fingerprinted with Pillow. Byte-identical
+  (`IMAGE_IDENTICAL_BYTES`) and pixel-identical (`IMAGE_IDENTICAL_PIXELS`) images are
+  `VERIFIED_ANOMALY`; near-duplicate dHash matches and within-image identical 32x32 grayscale block
+  pairs are conservative `NEEDS_HUMAN_REVIEW` findings. Default off to avoid downloading large
+  figure files.
 
 Example `jobs.json`:
 ```json
@@ -99,21 +141,24 @@ litmus/
 ├── src/                      <- Python package root
 │   └── litmus/
 │       ├── __init__.py       <- Package version
-│       ├── models.py         <- Frozen DTOs (ParsedNumber, PaperTable, Finding, ConfidenceTier)
+│       ├── models.py         <- Frozen DTOs (ParsedNumber, PaperTable, PaperImage, Finding, ConfidenceTier)
 │       ├── io_utils.py       <- Atomic writes (temp+fsync+replace), SHA-256, canonical JSON
-│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/DOCX loader (panel-splitting merged-cell blocks)
+│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/XLS/DOCX loader (panel-splitting merged-cell blocks)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
-│       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer supplements
+│       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer tables/images
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
-│       ├── sweep.py          <- Fixed-window discovery -> retraction gate -> JATS/supplements -> concurrent worker-pool sweep & batch engine
+│       ├── sweep_state.py    <- Append-only JSONL sweep checkpoint (query/source keyed) and progress event helpers
+│       ├── sweep_executor.py <- Thread/process worker execution with checkpoint resume, deterministic order, progress events
+│       ├── sweep.py          <- Fixed-window discovery -> retraction gate -> JATS/supplements/images -> corroboration -> packs & batch engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports
-│       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib), chunked 1536-value windows & full/compact seed banks
+│       │   ├── prng.py       <- PRNG-seed forensics (PCG64, MT19937, stdlib, R MT19937), chunked 1536-value windows & seed ceilings
 │       │   ├── grim.py       <- Exact Fraction GRIM, % GRIM, and GRIMMER with SE/variance rescues
 │       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
-│       │   └── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
-│       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors
+│       │   ├── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
+│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, and within-image block duplicates
+│       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
 │       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi, sweep, batch)

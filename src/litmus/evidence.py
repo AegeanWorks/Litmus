@@ -196,6 +196,55 @@ def _verify_grimmer(code: str, proof: dict) -> bool:
     return failure_codes[0] == code
 
 
+def _r_mt_uniform_stream(seed: int, length: int) -> list[float]:
+    mask = 0xFFFFFFFF
+    s = int(seed) & mask
+    for _ in range(51):
+        s = (69069 * s + 1) & mask
+    mt = [0] * 624
+    for idx in range(624):
+        s = (69069 * s + 1) & mask
+        mt[idx] = s
+    out = [0.0] * length
+    pos = 0
+    while pos < length:
+        for kk in range(227):
+            y = (mt[kk] & 0x80000000) | (mt[kk + 1] & 0x7FFFFFFF)
+            mt[kk] = mt[kk + 397] ^ (y >> 1) ^ (0x9908B0DF if (y & 1) else 0)
+        for kk in range(227, 623):
+            y = (mt[kk] & 0x80000000) | (mt[kk + 1] & 0x7FFFFFFF)
+            mt[kk] = mt[kk - 227] ^ (y >> 1) ^ (0x9908B0DF if (y & 1) else 0)
+        y = (mt[623] & 0x80000000) | (mt[0] & 0x7FFFFFFF)
+        mt[623] = mt[396] ^ (y >> 1) ^ (0x9908B0DF if (y & 1) else 0)
+        take = min(624, length - pos)
+        for idx in range(take):
+            y = mt[idx]
+            y ^= y >> 11
+            y ^= (y << 7) & 0x9D2C5680
+            y ^= (y << 15) & 0xEFC60000
+            y ^= y >> 18
+            out[pos + idx] = (y & mask) * 2.3283064365386963e-10
+        pos += take
+    return out
+
+
+def _acklam_inv_norm(p: float) -> float:
+    a = (-3.969683028665376e01, 2.209460984245205e02, -2.759285104469687e02, 1.383577518672690e02, -3.066479806614716e01, 2.506628277459239e00)
+    b = (-5.447609879822406e01, 1.615858368580409e02, -1.556989798598866e02, 6.680131188771972e01, -1.328068155288572e01)
+    c = (-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e00, -2.549732539343734e00, 4.374664141464968e00, 2.938163982698783e00)
+    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e00, 3.754408661907416e00)
+    plow = 0.02425
+    if p < plow:
+        q = math.sqrt(-2.0 * math.log(p))
+        return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0)
+    if p <= 1.0 - plow:
+        q = p - 0.5
+        r = q * q
+        return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0)
+    q = math.sqrt(-2.0 * math.log(1.0 - p))
+    return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0)
+
+
 def _regenerate_prng_stream(family: str, distribution: str, seed: int, length: int) -> list[float] | None:
     if family == "python_random":
         rng = random.Random(seed)
@@ -215,6 +264,16 @@ def _regenerate_prng_stream(family: str, distribution: str, seed: int, length: i
         rng_rs = np.random.RandomState(seed)
         arr = rng_rs.random_sample(length) if distribution == "uniform" else rng_rs.standard_normal(length)
         return arr.tolist()
+    if family == "r_mt19937":
+        if distribution == "uniform":
+            return _r_mt_uniform_stream(seed, length)
+        uniforms = _r_mt_uniform_stream(seed, 2 * length)
+        out = []
+        big = 134217728
+        for i in range(length):
+            p = (int(big * uniforms[2 * i]) + uniforms[2 * i + 1]) / big
+            out.append(_acklam_inv_norm(p))
+        return out
     return None
 
 
@@ -569,6 +628,59 @@ def _verify_citations_retracted(proof: dict) -> bool:
     return has_crossref or (proof.get("openalex_is_retracted") is True)
 
 
+def _hamming_hex(a_hex: str, b_hex: str) -> int | None:
+    try:
+        return (int(a_hex, 16) ^ int(b_hex, 16)).bit_count()
+    except (ValueError, AttributeError):
+        return None
+
+
+def _verify_image(code: str, proof: dict) -> bool:
+    if code == "IMAGE_IDENTICAL_BYTES":
+        a = str(proof.get("image_a_sha256", ""))
+        b = str(proof.get("image_b_sha256", ""))
+        if len(a) != 64 or len(b) != 64 or a != b:
+            return False
+        name_a = str(proof.get("image_a_name", ""))
+        name_b = str(proof.get("image_b_name", ""))
+        return bool(name_a) and bool(name_b) and name_a != name_b
+    if code == "IMAGE_IDENTICAL_PIXELS":
+        pa = str(proof.get("image_a_sha256", ""))
+        pb = str(proof.get("image_b_sha256", ""))
+        pix = str(proof.get("pixel_sha256", ""))
+        if len(pa) != 64 or len(pb) != 64 or len(pix) != 64 or pa == pb:
+            return False
+        width = int(proof.get("width", 0))
+        height = int(proof.get("height", 0))
+        return width > 0 and height > 0
+    if code == "IMAGE_NEAR_DUPLICATE":
+        distance = _hamming_hex(str(proof.get("dhash_a", "")), str(proof.get("dhash_b", "")))
+        if distance is None or distance != int(proof.get("hamming_distance", -1)):
+            return False
+        return distance <= int(proof.get("max_distance", 2))
+    if code == "IMAGE_BLOCK_DUPLICATE":
+        pairs = proof.get("block_pairs")
+        if not isinstance(pairs, list) or len(pairs) < 2:
+            return False
+        block = int(proof.get("block_size", 0))
+        if block <= 0:
+            return False
+        seen = []
+        for pair in pairs:
+            if not isinstance(pair, list) or len(pair) != 4:
+                return False
+            x1, y1, x2, y2 = (int(v) for v in pair)
+            if (x1, y1) == (x2, y2):
+                return False
+            if abs(x1 - x2) < block and abs(y1 - y2) < block:
+                return False
+            item = (x1, y1, x2, y2)
+            if item not in seen:
+                seen.append(item)
+        return len(seen) >= 2
+    return False
+
+
 def main() -> int:
     canonical = json.dumps(DATA, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     actual_sha = hashlib.sha256(canonical).hexdigest()
@@ -592,6 +704,8 @@ def main() -> int:
         verified = _verify_statcheck_mismatch(proof)
     elif DETECTOR == "DUPLICATE_BLOCK" and CODE in ("DUP_IDENTICAL", "DUP_OFFSET", "DUP_AFFINE"):
         verified = _verify_duplicate(proof)
+    elif DETECTOR == "IMAGE_FORENSICS" and CODE in ("IMAGE_IDENTICAL_BYTES", "IMAGE_IDENTICAL_PIXELS", "IMAGE_NEAR_DUPLICATE", "IMAGE_BLOCK_DUPLICATE"):
+        verified = _verify_image(CODE, proof)
     elif DETECTOR == "CITATIONS" and CODE in ("RETRACTED_CITED", "RETRACTED_CITED_IN_META_STUDY"):
         verified = _verify_citations_retracted(proof)
     else:

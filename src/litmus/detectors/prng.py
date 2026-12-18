@@ -21,13 +21,21 @@ from litmus.parse import (
 _MAGIC_SEEDS: tuple[int, ...] = (
     0, 1, 2, 3, 7, 11, 13, 42, 69, 99, 100, 123, 321, 420, 555, 666, 777,
     999, 1001, 1111, 1234, 1337, 1717, 2020, 2021, 2022, 2023, 2024, 2025, 2026,
-    3141, 31415, 27182, 11235, 12345, 54321, 123456, 1234567, 12345678, 123456789,
-    987654321, 8675309,
+    3141, 5489, 31415, 27182, 11235, 12345, 54321, 123456, 1234567, 12345678,
+    123456789, 987654321, 8675309,
 )
 
 
-def default_seed_bank(compact: bool = False) -> tuple[int, ...]:
-    """Return deterministic ordered seed bank."""
+def default_seed_bank(compact: bool = False, seed_max: int | None = None) -> tuple[int, ...]:
+    """Return deterministic ordered seed bank, optionally capped at an explicit seed_max."""
+    if seed_max is not None:
+        if isinstance(seed_max, bool) or not isinstance(seed_max, int) or seed_max < 0:
+            raise ValueError(
+                f"Invalid seed_max: {seed_max!r}\n"
+                "Why: seed_max must be a non-negative integer ceiling for seed scanning.\n"
+                "Fix: pass seed_max=N with N >= 0."
+            )
+        return tuple(sorted(set(range(0, seed_max + 1)) | set(_MAGIC_SEEDS)))
     if compact:
         return tuple(sorted(set(range(0, 101)) | set(_MAGIC_SEEDS)))
     return tuple(sorted(set(range(0, 1001)) | set(range(1990, 2027)) | set(_MAGIC_SEEDS)))
@@ -49,6 +57,114 @@ class PrngMatch:
     stream_sha256: str
 
 
+_R_N = 624
+_R_M = 397
+_R_INV_2_32 = 2.3283064365386963e-10
+_R_BIG = 134217728.0
+
+_ACKLAM_A = (
+    -3.969683028665376e01,
+    2.209460984245205e02,
+    -2.759285104469687e02,
+    1.383577518672690e02,
+    -3.066479806614716e01,
+    2.506628277459239e00,
+)
+_ACKLAM_B = (
+    -5.447609879822406e01,
+    1.615858368580409e02,
+    -1.556989798598866e02,
+    6.680131188771972e01,
+    -1.328068155288572e01,
+)
+_ACKLAM_C = (
+    -7.784894002430293e-03,
+    -3.223964580411365e-01,
+    -2.400758277161838e00,
+    -2.549732539343734e00,
+    4.374664141464968e00,
+    2.938163982698783e00,
+)
+_ACKLAM_D = (
+    7.784695709041462e-03,
+    3.224671290700398e-01,
+    2.445134137142996e00,
+    3.754408661907416e00,
+)
+_ACKLAM_PLOW = 0.02425
+
+
+_R_UPPER = np.uint32(0x80000000)
+_R_LOWER = np.uint32(0x7FFFFFFF)
+_R_MATRIX_A = np.uint32(0x9908B0DF)
+_R_ONE = np.uint32(1)
+_R_ZERO = np.uint32(0)
+_R_TEMPER_B = np.uint32(0x9D2C5680)
+_R_TEMPER_C = np.uint32(0xEFC60000)
+
+
+def _r_mt_uniform_stream(seed: int, length: int) -> np.ndarray:
+    """Generate the exact R set.seed(seed) + runif(...) stream (R RNG_Init + MT19937)."""
+    mask = 0xFFFFFFFF
+    s = int(seed) & mask
+    for _ in range(51):
+        s = (69069 * s + 1) & mask
+    state = np.empty(_R_N, dtype=np.uint32)
+    for idx in range(_R_N):
+        s = (69069 * s + 1) & mask
+        state[idx] = s
+    out = np.empty(length, dtype=np.float64)
+    pos = 0
+    while pos < length:
+        y = (state[:227] & _R_UPPER) | (state[1:228] & _R_LOWER)
+        state[:227] = state[397:624] ^ (y >> _R_ONE) ^ np.where((y & _R_ONE) != 0, _R_MATRIX_A, _R_ZERO)
+        y = (state[227:454] & _R_UPPER) | (state[228:455] & _R_LOWER)
+        state[227:454] = state[0:227] ^ (y >> _R_ONE) ^ np.where((y & _R_ONE) != 0, _R_MATRIX_A, _R_ZERO)
+        y = (state[454:623] & _R_UPPER) | (state[455:624] & _R_LOWER)
+        state[454:623] = state[227:396] ^ (y >> _R_ONE) ^ np.where((y & _R_ONE) != 0, _R_MATRIX_A, _R_ZERO)
+        y_last = (int(state[623]) & 0x80000000) | (int(state[0]) & 0x7FFFFFFF)
+        last = int(state[396]) ^ (y_last >> 1) ^ (0x9908B0DF if (y_last & 1) else 0)
+        state[623] = np.uint32(last & mask)
+        words = state.copy()
+        words ^= words >> np.uint32(11)
+        words ^= (words << np.uint32(7)) & _R_TEMPER_B
+        words ^= (words << np.uint32(15)) & _R_TEMPER_C
+        words ^= words >> np.uint32(18)
+        take = min(_R_N, length - pos)
+        out[pos : pos + take] = words[:take].astype(np.float64) * _R_INV_2_32
+        pos += take
+    return out
+
+
+def _acklam_inv_norm_numpy(p: np.ndarray) -> np.ndarray:
+    """Vectorized Acklam inverse normal CDF (matches scalar evaluation bit-for-bit)."""
+    p = np.asarray(p, dtype=np.float64)
+    out = np.empty_like(p)
+    lo = p < _ACKLAM_PLOW
+    hi = p > 1.0 - _ACKLAM_PLOW
+    mid = ~(lo | hi)
+    if np.any(lo):
+        q = np.sqrt(-2.0 * np.log(p[lo]))
+        out[lo] = (
+            (((((_ACKLAM_C[0] * q + _ACKLAM_C[1]) * q + _ACKLAM_C[2]) * q + _ACKLAM_C[3]) * q + _ACKLAM_C[4]) * q + _ACKLAM_C[5])
+            / ((((_ACKLAM_D[0] * q + _ACKLAM_D[1]) * q + _ACKLAM_D[2]) * q + _ACKLAM_D[3]) * q + 1.0)
+        )
+    if np.any(mid):
+        q = p[mid] - 0.5
+        r = q * q
+        out[mid] = (
+            (((((_ACKLAM_A[0] * r + _ACKLAM_A[1]) * r + _ACKLAM_A[2]) * r + _ACKLAM_A[3]) * r + _ACKLAM_A[4]) * r + _ACKLAM_A[5]) * q
+            / (((((_ACKLAM_B[0] * r + _ACKLAM_B[1]) * r + _ACKLAM_B[2]) * r + _ACKLAM_B[3]) * r + _ACKLAM_B[4]) * r + 1.0)
+        )
+    if np.any(hi):
+        q = np.sqrt(-2.0 * np.log(1.0 - p[hi]))
+        out[hi] = -(
+            (((((_ACKLAM_C[0] * q + _ACKLAM_C[1]) * q + _ACKLAM_C[2]) * q + _ACKLAM_C[3]) * q + _ACKLAM_C[4]) * q + _ACKLAM_C[5])
+            / ((((_ACKLAM_D[0] * q + _ACKLAM_D[1]) * q + _ACKLAM_D[2]) * q + _ACKLAM_D[3]) * q + 1.0)
+        )
+    return out
+
+
 def _generate_stream(family: str, distribution: str, seed: int, length: int) -> np.ndarray:
     """Generate a deterministic float64 PRNG stream for the given family and seed."""
     if family == "numpy_pcg64":
@@ -64,6 +180,12 @@ def _generate_stream(family: str, distribution: str, seed: int, length: int) -> 
         else:
             vals = [rng.gauss(0.0, 1.0) for _ in range(length)]
         return np.asarray(vals, dtype=np.float64)
+    if family == "r_mt19937":
+        if distribution == "uniform":
+            return _r_mt_uniform_stream(seed, length)
+        uniforms = _r_mt_uniform_stream(seed, 2 * length).reshape(length, 2)
+        p = (np.floor(_R_BIG * uniforms[:, 0]) + uniforms[:, 1]) / _R_BIG
+        return _acklam_inv_norm_numpy(p)
     raise ValueError(f"Unknown PRNG family: {family}")
 
 
@@ -159,20 +281,30 @@ def _find_window_matches_vectorized(
     """Vectorized sliding-window OLS + Pearson |r| > 0.999 pre-filter + exact grid check."""
     n = target_arr.shape[0]
     segment = stream[base_offset : base_offset + max_offset + n]
+    total_len = segment.shape[0]
     windows = np.lib.stride_tricks.sliding_window_view(segment, n)
     if ordering_name == "sorted":
         windows = np.sort(windows, axis=1)
+        mean_s = windows.mean(axis=1)
+        ds = windows - mean_s[:, None]
+        var_s = np.einsum("ij,ij->i", ds, ds)
+        cov = ds @ dx
+    else:
+        prefix = np.empty(total_len + 1, dtype=np.float64)
+        prefix[0] = 0.0
+        np.cumsum(segment, out=prefix[1:])
+        prefix2 = np.empty(total_len + 1, dtype=np.float64)
+        prefix2[0] = 0.0
+        np.cumsum(segment * segment, out=prefix2[1:])
+        sum_w = prefix[n:] - prefix[:-n]
+        sum_w2 = prefix2[n:] - prefix2[:-n]
+        var_s = sum_w2 - (sum_w * sum_w) / n
+        cov = np.correlate(segment, dx, mode="valid")
 
-    mean_s = windows.mean(axis=1)
-    ds = windows - mean_s[:, None]
-    var_s = np.einsum("ij,ij->i", ds, ds)
-    cov = ds @ dx
-
-    valid_var = var_s > 1e-18
+    valid_var = var_s > 1e-12
     slopes = np.zeros_like(cov)
     np.divide(cov, var_s, out=slopes, where=valid_var)
-
-    denom_r = np.sqrt(var_s * ss_x)
+    denom_r = np.sqrt(np.maximum(var_s, 0.0) * ss_x)
     r_vals = np.zeros_like(cov)
     np.divide(cov, denom_r, out=r_vals, where=valid_var & (denom_r > 0.0))
 
@@ -181,9 +313,21 @@ def _find_window_matches_vectorized(
     if cand_indices.size == 0:
         return []
 
-    cand_slopes = slopes[cand_indices]
-    cand_intercepts = mean_x - cand_slopes * mean_s[cand_indices]
     cand_wins = windows[cand_indices]
+    mean_cand = cand_wins.mean(axis=1)
+    ds_cand = cand_wins - mean_cand[:, None]
+    var_cand = np.einsum("ij,ij->i", ds_cand, ds_cand)
+    good = var_cand > 1e-12
+    if not np.all(good):
+        cand_indices = cand_indices[good]
+        cand_wins = cand_wins[good]
+        ds_cand = ds_cand[good]
+        var_cand = var_cand[good]
+        if cand_indices.size == 0:
+            return []
+    cov_cand = ds_cand @ dx
+    cand_slopes = cov_cand / var_cand
+    cand_intercepts = mean_x - cand_slopes * mean_cand
     pred_scaled = scale * (cand_slopes[:, None] * cand_wins + cand_intercepts[:, None])
     diff = pred_scaled - target_arr[None, :]
     ols_refine_bound = 0.5 * math.sqrt(n) + 1.0
@@ -321,7 +465,7 @@ def detect_prng_in_series(
     *,
     seeds: tuple[int, ...] | None = None,
     stream_length: int = 256,
-    families: tuple[str, ...] = ("numpy_pcg64", "numpy_mt19937", "python_random"),
+    families: tuple[str, ...] = ("numpy_pcg64", "numpy_mt19937", "python_random", "r_mt19937"),
     distributions: tuple[str, ...] = ("uniform", "normal"),
     check_sorted: bool = False,
     location: str = "",

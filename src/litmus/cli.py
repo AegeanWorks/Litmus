@@ -33,7 +33,7 @@ def _cmd_audit_table(args: argparse.Namespace) -> int:
     if not table_path.exists():
         print(
             f"Error: file not found: {table_path}\n"
-            "Why: audit-table requires an existing .csv, .tsv, or .xlsx file.\n"
+            "Why: audit-table requires an existing .csv, .tsv, .xlsx, .xls, or .docx file.\n"
             "Fix: Pass a valid path to a supplementary table.",
             file=sys.stderr,
         )
@@ -138,6 +138,16 @@ def _cmd_check_doi(args: argparse.Namespace) -> int:
     return 0
 
 
+def _progress_callback(enabled: bool):
+    if not enabled:
+        return None
+
+    def _emit(event: dict) -> None:
+        print(json.dumps(event, separators=(",", ":"), ensure_ascii=False), file=sys.stderr)
+
+    return _emit
+
+
 def _cmd_sweep(args: argparse.Namespace) -> int:
     import urllib.error
 
@@ -157,6 +167,13 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             full_seeds=args.full_seeds,
             include_review=args.include_review,
             workers=args.workers,
+            executor=args.executor,
+            check_images=args.check_images,
+            require_corroboration=args.require_corroboration,
+            seed_max=args.seed_max,
+            resume=args.resume,
+            state_path=Path(args.state_file) if args.state_file else None,
+            progress_cb=_progress_callback(args.progress),
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
@@ -225,6 +242,12 @@ def _cmd_batch(args: argparse.Namespace) -> int:
             source=args.source,
             full_seeds=args.full_seeds,
             include_review=args.include_review,
+            executor=args.executor,
+            check_images=args.check_images,
+            require_corroboration=args.require_corroboration,
+            seed_max=args.seed_max,
+            resume=args.resume,
+            progress_cb=_progress_callback(args.progress),
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
@@ -255,8 +278,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"litmus {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_audit = sub.add_parser("audit-table", help="Audit a supplementary CSV/TSV/XLSX table.")
-    p_audit.add_argument("path", help="Path to .csv, .tsv, or .xlsx table")
+    p_audit = sub.add_parser(
+        "audit-table", help="Audit a supplementary CSV/TSV/XLSX/XLS/DOCX table."
+    )
+    p_audit.add_argument("path", help="Path to .csv, .tsv, .xlsx, .xls, or .docx table")
     p_audit.add_argument("--doi", required=True, help="Paper DOI")
     p_audit.add_argument("--title", required=True, help="Paper title")
     p_audit.add_argument("--journal", default="", help="Journal name")
@@ -332,6 +357,43 @@ def build_parser() -> argparse.ArgumentParser:
         default=4,
         help="Concurrent paper audits within one sweep (default: 4; deterministic output order)",
     )
+    p_sweep.add_argument(
+        "--executor",
+        choices=("thread", "process"),
+        default="thread",
+        help="Worker executor: thread for I/O-heavy live sweeps, process for CPU-bound offline corpora",
+    )
+    p_sweep.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse completed papers from <out>/.litmus_state.jsonl and save progress for later resumes",
+    )
+    p_sweep.add_argument(
+        "--state-file",
+        default=None,
+        help="Explicit JSONL checkpoint path (saves each completed paper; combine with --resume)",
+    )
+    p_sweep.add_argument(
+        "--progress",
+        action="store_true",
+        help="Print one JSON progress event per line to stderr",
+    )
+    p_sweep.add_argument(
+        "--require-corroboration",
+        action="store_true",
+        help="Require >= 2 independent anomaly classes before a finding stays VERIFIED_ANOMALY",
+    )
+    p_sweep.add_argument(
+        "--seed-max",
+        type=int,
+        default=None,
+        help="Scan PRNG seeds 0..N (plus magic seeds); overrides --full-seeds ceiling",
+    )
+    p_sweep.add_argument(
+        "--check-images",
+        action="store_true",
+        help="Fetch direct supplementary images and run conservative duplicate-image forensics",
+    )
     p_sweep.set_defaults(func=_cmd_sweep)
 
     p_batch = sub.add_parser(
@@ -374,6 +436,38 @@ def build_parser() -> argparse.ArgumentParser:
         "--include-review",
         action="store_true",
         help="Default jobs to also writing Evidence Packs for NEEDS_HUMAN_REVIEW findings",
+    )
+    p_batch.add_argument(
+        "--executor",
+        choices=("thread", "process"),
+        default="thread",
+        help="Default per-job worker executor (jobs can override with 'executor' in the manifest)",
+    )
+    p_batch.add_argument(
+        "--check-images",
+        action="store_true",
+        help="Default jobs to fetch direct supplementary images and run image forensics",
+    )
+    p_batch.add_argument(
+        "--require-corroboration",
+        action="store_true",
+        help="Default jobs to require >= 2 independent anomaly classes before VERIFIED_ANOMALY",
+    )
+    p_batch.add_argument(
+        "--seed-max",
+        type=int,
+        default=None,
+        help="Default PRNG seed ceiling (0..N plus magic seeds) for jobs without a seed_max override",
+    )
+    p_batch.add_argument(
+        "--resume",
+        action="store_true",
+        help="Default jobs to resume from <out>/<id>/.litmus_state.jsonl when present",
+    )
+    p_batch.add_argument(
+        "--progress",
+        action="store_true",
+        help="Print one JSON progress event per line to stderr (includes job_id)",
     )
     p_batch.set_defaults(func=_cmd_batch)
 

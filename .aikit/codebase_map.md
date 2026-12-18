@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `34`
-- **Total Classes**: `37`
-- **Total Top-Level Functions**: `146`
-- **Total Class Methods**: `96`
-- **Total Source Lines**: `9265`
+- **Total Python Modules**: `38`
+- **Total Classes**: `44`
+- **Total Top-Level Functions**: `179`
+- **Total Class Methods**: `119`
+- **Total Source Lines**: `11235`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`34` module(s))
+- **Indexed**: python (`38` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `392` lines
+**Size**: `486` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -55,6 +55,7 @@
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`
+- `def _progress_callback(enabled)`
 - `def _cmd_sweep(args)`
 - `def _cmd_batch(args)`
 - `def build_parser()` - *Build top-level argparse CLI.*
@@ -76,7 +77,7 @@
 ### [`src/litmus/detectors/__init__.py`](src/litmus/detectors/__init__.py)
 > *Deterministic forensic detectors for Litmus.*
 
-**Size**: `16` lines
+**Size**: `18` lines
 
 ---
 
@@ -128,16 +129,34 @@
 
 ---
 
+### [`src/litmus/detectors/images.py`](src/litmus/detectors/images.py)
+> *Conservative duplicate-image and duplicated-block forensics using Pillow.*
+
+**Size**: `228` lines
+
+**Functions:**
+- `def _decode_image(data)`
+- `def _dhash(gray)`
+- `def _dhash_distance(a_hex, b_hex)`
+- `def _duplicate_block_pairs(gray)` - *Find exact identical non-overlapping grayscale block pairs within one image.*
+- `def build_paper_image(*, image_id, source_file, source_sha256, data)` - *Decode image bytes into a deterministic fingerprint record.*
+- `def _pair_finding(a, b, *, code, tier, summary, proof, reported)`
+- `def detect_image_anomalies(images)` - *Flag byte/pixel-identical, perceptually near-duplicate, and block-duplicated images.*
+
+---
+
 ### [`src/litmus/detectors/prng.py`](src/litmus/detectors/prng.py)
 > *PRNG / seed forensics detector for undisclosed synthetic data tables.*
 
-**Size**: `475` lines
+**Size**: `619` lines
 
 **Classes:**
 - `class PrngMatch` - *Internal representation of a matched PRNG stream window.*
 
 **Functions:**
-- `def default_seed_bank(compact)` - *Return deterministic ordered seed bank.*
+- `def default_seed_bank(compact, seed_max)` - *Return deterministic ordered seed bank, optionally capped at an explicit seed_max.*
+- `def _r_mt_uniform_stream(seed, length)` - *Generate the exact R set.seed(seed) + runif(...) stream (R RNG_Init + MT19937).*
+- `def _acklam_inv_norm_numpy(p)` - *Vectorized Acklam inverse normal CDF (matches scalar evaluation bit-for-bit).*
 - `def _generate_stream(family, distribution, seed, length)` - *Generate a deterministic float64 PRNG stream for the given family and seed.*
 - `def _cached_stream(family, distribution, seed, length)`
 - `def _prepare_ordering_target(target_vec, scale)` - *Precompute target array, mean, centered deviations, and sum of squares.*
@@ -166,7 +185,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `766` lines
+**Size**: `880` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -179,7 +198,7 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `527` lines
+**Size**: `588` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -212,6 +231,7 @@
 - `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes, max_members, max_total_bytes)` - *Safely extract tabular supplementary files (.csv, .tsv, .xlsx, .docx) from a ZIP.*
 - `def direct_suppl_url(doi, href)` - *Map a JATS supplementary-material href to a PLOS or Springer Nature direct URL.*
 - `def fetch_direct_suppl_tables(cache, doi, hrefs, extract_dir, *, max_file_bytes)` - *Fetch publisher-hosted supplementary tables directly from JATS hrefs.*
+- `def fetch_direct_suppl_images(cache, doi, hrefs, extract_dir, *, max_images, max_file_bytes)` - *Fetch publisher-hosted supplementary images directly from JATS hrefs and fingerprint them.*
 
 ---
 
@@ -264,7 +284,7 @@
 ### [`src/litmus/models.py`](src/litmus/models.py)
 > *Core immutable domain models for Litmus forensic audits.*
 
-**Size**: `116` lines
+**Size**: `131` lines
 
 **Classes:**
 - `class ConfidenceTier` - *Strict confidence tiering for forensic findings.*
@@ -272,6 +292,7 @@
 - `class ParsedNumber` - *Exact representation of a reported numeric cell.*
   - Property `.scaled_int` - *Exact integer value scaled by 10**decimals.*
 - `class PaperTable` - *A structured table extracted from a paper or supplementary dataset.*
+- `class PaperImage` - *Perceptual and pixel fingerprints for one supplementary image.*
 - `class CitationRecord` - *A bibliography entry extracted from a paper.*
 - `class PaperDocument` - *Full audit input for one peer-reviewed paper.*
 - `class ContextAssessment` - *Result of scanning paper and table context for synthetic disclosures.*
@@ -282,7 +303,7 @@
 ### [`src/litmus/parse.py`](src/litmus/parse.py)
 > *Exact-decimal numeric parsing and CSV/TSV/XLSX table loaders.*
 
-**Size**: `562` lines
+**Size**: `686` lines
 
 **Functions:**
 - `def normalize_p_value(raw)` - *Normalize plain or scientific-notation p-values (e.g. '5.8 × 10⁻⁴') to a decimal string.*
@@ -295,10 +316,14 @@
 - `def _is_grid_number(cell)`
 - `def _propagate_merged_cells(row)` - *Carry the last non-empty label rightward, mimicking spreadsheet merged cells.*
 - `def _split_sheet_blocks(raw_rows, *, stem, sheet_name, file_hash, source_file, caption, surrounding_text)` - *Split a messy worksheet into column/panel blocks with local headers.*
+- `def _tables_from_sheet_rows(raw_rows, *, stem, sheet_name, file_hash, source_file, caption, surrounding_text)` - *Convert non-empty sheet rows into simple or block-split PaperTables.*
 - `def load_xlsx_tables(path, *, caption, surrounding_text)` - *Load all non-empty worksheets from an Excel .xlsx file, splitting multi-block sheets.*
+- `def _xls_cell_text(cell)`
+- `def _load_delimited_xls_fallback(path, *, caption, surrounding_text)`
+- `def load_xls_tables(path, *, caption, surrounding_text)` - *Load legacy Excel .xls worksheets via xlrd, falling back to delimited UTF-8 text.*
 - `def _docx_cell_text(cell)`
 - `def load_docx_tables(path, *, caption, surrounding_text, max_xml_bytes)` - *Extract tables from a Word .docx supplement using only the standard library.*
-- `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx, .docx).*
+- `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx).*
 
 ---
 
@@ -316,7 +341,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `885` lines
+**Size**: `1076` lines
 
 **Functions:**
 - `def _has_integer_scale_evidence(text)`
@@ -331,18 +356,55 @@
 - `def _audit_stat_claims(stat_claims)`
 - `def _table_row_context(table, row_idx)`
 - `def _audit_table_grim(tables)`
-- `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review, full_seeds)` - *Audit a single Europe PMC record across JATS full text, suppl tables, and citations.*
+- `def _anomaly_class(detector)`
+- `def _apply_corroboration(findings, *, require_corroboration)` - *Downgrade verified findings to review unless >= 2 independent anomaly classes agree.*
+- `def _corroboration_metadata(findings)` - *Attach independent anomaly-class corroboration metadata to each finding.*
+- `def audit_paper_from_epmc_record(record, cache, out_dir, *, render_card, max_citations, check_suppl, include_review, full_seeds, check_images, require_corroboration, seed_max)` - *Audit a single Europe PMC record across JATS full text, suppl tables, images, and citations.*
 - `def _looks_like_epmc_query(query)`
 - `def _resolve_ncbi_term(query)`
 - `def _ncbi_stub_record(pmcid)`
 - `def _discover_ncbi_records(cache, query, limit)`
 - `def _discover_records(cache, query, *, limit, source)`
-- `def _normalize_workers(workers)`
-- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, workers, cache)` - *Search open-access literature and audit matching papers, optionally concurrently.*
+- `def _process_audit_payload(payload)` - *Module-level picklable worker for ProcessPoolExecutor.*
+- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, workers, cache, executor, check_images, require_corroboration, seed_max, resume, state_path, progress_cb)` - *Search open-access literature and audit matching papers with optional concurrency/resume.*
 - `def _safe_job_id(raw_id, index)`
 - `def _normalize_batch_jobs(jobs)`
 - `def _job_int_option(job, key, default)`
-- `def run_batch(jobs, *, cache_dir, out_dir, workers, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds)` - *Run multiple independent sweep queries concurrently in isolated output subdirectories.*
+- `def _job_seed_max_option(job, default)`
+- `def run_batch(jobs, *, cache_dir, out_dir, workers, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, executor, check_images, require_corroboration, seed_max, resume, progress_cb)` - *Run multiple independent sweep queries concurrently in isolated output subdirectories.*
+
+---
+
+### [`src/litmus/sweep_executor.py`](src/litmus/sweep_executor.py)
+> *Thread/process execution of paper audits with resumable checkpoints and progress.*
+
+**Size**: `214` lines
+
+**Functions:**
+- `def normalize_workers(workers)` - *Validate a requested worker count.*
+- `def normalize_executor(executor)` - *Validate an executor name ('thread' or 'process').*
+- `def normalize_seed_max(seed_max)` - *Validate an optional explicit PRNG seed ceiling.*
+- `def _paper_event(index, key, result, *, resumed)`
+- `def run_paper_audits(selected, audit_fn, *, query, source, out_dir, cache_dir, offline, contact_email, options, workers, executor, fetcher_provided, shared_cache, process_fn, resume, state_path, progress_cb)` - *Audit selected paper records with optional checkpoint resume and return ordered results.*
+
+---
+
+### [`src/litmus/sweep_state.py`](src/litmus/sweep_state.py)
+> *Resumable JSONL checkpointing and progress helpers for sweeps.*
+
+**Size**: `113` lines
+
+**Classes:**
+- `class SweepCheckpoint` - *Append-only JSONL checkpoint keyed by query/source and paper key.*
+  - Method `.__init__(path, *, query, source, load_existing)`
+  - Method `._load()`
+  - Method `.get(key)` - *Return a previously recorded paper result, if present.*
+  - Method `.record(key, result)` - *Append one completed paper result durably to the checkpoint.*
+  - Property `.count` - *Number of recorded paper results.*
+
+**Functions:**
+- `def record_key(record, index)` - *Return a stable key for a paper record across resumed sweeps.*
+- `def emit_progress(callback, event)` - *Deliver a progress event when a callback is registered.*
 
 ---
 
@@ -588,6 +650,47 @@
 **Functions:**
 - `def _parsed(values, decimals)`
 - `def _docx_cell(text)`
+
+---
+
+### [`tests/test_v9_features.py`](tests/test_v9_features.py)
+> *Offline tests for v9: R PRNG, seed ceilings, legacy .xls, image forensics, process/resume/corroboration.*
+
+**Size**: `670` lines
+
+**Classes:**
+- `class TestRPrngAndSeedMax`
+  - Method `.test_r_mersenne_twister_matches_known_r_outputs()`
+  - Method `.test_r_uniform_and_normal_detection_verify_offline()`
+  - Method `.test_default_families_include_r_stream()`
+  - Method `.test_seed_max_bank_and_validation()`
+- `class TestLegacyXls`
+  - Method `.test_text_tsv_with_xls_suffix_falls_back_to_delimited()`
+  - Method `.test_xlrd_workbook_path_is_parsed()`
+- `class TestImageForensics`
+  - Method `._gradient_image(width, height)`
+  - Method `.test_identical_bytes_pixels_and_near_duplicate()`
+  - Method `.test_duplicated_blocks_inside_one_image()`
+  - Method `.test_direct_image_fetch_ignores_non_image_hrefs()`
+- `class TestProcessExecutorAndResume`
+  - Method `.test_process_executor_matches_thread_results()`
+  - Method `.test_process_executor_rejects_custom_fetcher()`
+  - Method `.test_checkpoint_resume_skips_completed_papers()`
+  - Method `.test_checkpoint_query_mismatch_and_progress_events()`
+  - Method `.test_cli_exposes_v9_flags()`
+- `class TestCorroborationScoring`
+  - Method `.test_grim_only_paper_metadata_and_require_downgrade()`
+  - Method `.test_grim_plus_prng_is_corroborated_and_survives_require()`
+  - Method `.test_same_class_findings_do_not_count_as_corroboration()`
+
+**Functions:**
+- `def _grim_table_xml()`
+- `def _prng_table_xml()`
+- `def _jats_document(tables_xml, n)`
+- `def _audit_xml(xml, *, tmp, **kwargs)`
+- `def _parsed(values, decimals)`
+- `def _make_fetcher(order, *, fail_on, calls, fail_on_efetch)`
+- `def _png_bytes(image, fmt)`
 
 ---
 

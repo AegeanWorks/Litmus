@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from litmus import __version__
+from litmus.detectors.images import build_paper_image
 from litmus.io_utils import canonical_json_dumps, sha256_bytes, write_atomic, write_atomic_text
-from litmus.models import PaperTable
+from litmus.models import PaperImage, PaperTable
 from litmus.parse import load_tables_from_path
 
 FetchFn = Callable[[str, dict[str, str], float], bytes]
@@ -28,8 +29,9 @@ _DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNO
 _PMCID_RE = re.compile(r"(PMC\d+)", re.IGNORECASE)
 _PLOS_SUPPL_RE = re.compile(r"^(p[a-z]{3})\.(\d+)\.(s\d+)\.[A-Za-z0-9]+$", re.IGNORECASE)
 _SPRINGER_SUPPL_RE = re.compile(r"_MOESM\d+_ESM\.[A-Za-z0-9]+$", re.IGNORECASE)
-_TABULAR_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".docx"})
-_DIRECT_SUPPL_SUFFIXES = _TABULAR_SUPPL_SUFFIXES | {".zip"}
+_TABULAR_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".xls", ".docx"})
+_IMAGE_SUPPL_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif"})
+_DIRECT_SUPPL_SUFFIXES = _TABULAR_SUPPL_SUFFIXES | _IMAGE_SUPPL_SUFFIXES | {".zip"}
 _PLOS_JOURNAL_SLUGS = {
     "pone": "plosone",
     "pbio": "plosbiology",
@@ -491,6 +493,9 @@ def fetch_direct_suppl_tables(
     urls: list[str] = []
     warnings: list[str] = []
     for idx, href in enumerate(hrefs, start=1):
+        href_suffix = Path(href.strip()).suffix.lower()
+        if href_suffix not in _TABULAR_SUPPL_SUFFIXES and href_suffix != ".zip":
+            continue
         url = direct_suppl_url(doi, href)
         if not url:
             continue
@@ -525,3 +530,59 @@ def fetch_direct_suppl_tables(
         except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError) as exc:
             warnings.append(f"Direct supplement parse skipped for {href}: {exc}")
     return tuple(tables), urls, warnings
+
+
+def fetch_direct_suppl_images(
+    cache: ContentCache,
+    doi: str,
+    hrefs: tuple[str, ...],
+    extract_dir: Path,
+    *,
+    max_images: int = 8,
+    max_file_bytes: int = 20 * 1024 * 1024,
+) -> tuple[tuple[PaperImage, ...], list[str], list[str]]:
+    """Fetch publisher-hosted supplementary images directly from JATS hrefs and fingerprint them."""
+    extract_dir.mkdir(parents=True, exist_ok=True)
+    images: list[PaperImage] = []
+    urls: list[str] = []
+    warnings: list[str] = []
+    used_names: set[str] = set()
+    for idx, href in enumerate(hrefs, start=1):
+        if len(images) >= max_images:
+            break
+        href_suffix = Path(href.strip()).suffix.lower()
+        if href_suffix not in _IMAGE_SUPPL_SUFFIXES:
+            continue
+        url = direct_suppl_url(doi, href)
+        if not url:
+            continue
+        try:
+            resp = cache.fetch(url)
+        except (urllib.error.URLError, TimeoutError, FileNotFoundError, ValueError, OSError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            warnings.append(f"Direct image skipped for {href}: {exc}")
+            continue
+        if len(resp.body) > max_file_bytes:
+            warnings.append(f"Direct image skipped for {href}: exceeded size limit")
+            continue
+        filename = Path(href).name
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or f"image_{idx}{href_suffix}"
+        if safe_name in used_names:
+            safe_name = f"{idx:02d}_{safe_name}"
+        used_names.add(safe_name)
+        target = extract_dir / safe_name
+        write_atomic(target, resp.body)
+        try:
+            image = build_paper_image(
+                image_id=safe_name,
+                source_file=safe_name,
+                source_sha256=resp.sha256,
+                data=resp.body,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            warnings.append(f"Direct image parse skipped for {href}: {exc}")
+            continue
+        images.append(image)
+        urls.append(url)
+    return tuple(images), urls, warnings
