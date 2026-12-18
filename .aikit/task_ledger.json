@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797580350.73873,
-    "completed_head": "a405f6362b9256c3e474bc3b6385a40c7def8e35",
-    "completed_tree": "b5be4168cc642decd1e7cd9acbaca249211aaf56",
+    "completed_at": 1797584947.9028,
+    "completed_head": "488ebca72d051b126d3c0a2753e3e06114000809",
+    "completed_tree": "2222d5fda0b5714ad12a88dd16e81bdfc44fd194",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797587502.95839,
+    "lease_until": 1797592104.59644,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T07-litmus-v7-verifier-integrity",
-    "updated_at": 1797580302.95839,
+    "task_id": "T08-litmus-v8-concurrency",
+    "updated_at": 1797584904.59644,
     "workspaces": [
       {
         "name": "litmus",
@@ -20,65 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "checklists": "passed",
-      "description": "[5/5] All 6/6 AIKit gates passed (hygiene, guidelines, secrets, dependencies, compat, 16/16 unit & e2e tests in 3.8s); verified free-model specs and recorded ADR-001",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T01-litmus-v1",
-      "timestamp": 1797434145.28808,
-      "timestamp_str": "2026-12-16 18:15:45",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T01-litmus-v1' completed successfully.",
-      "head": "e18b425e5412f0417d7942c020dc9a7469b05c28",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T01-litmus-v1",
-      "timestamp": 1797434226.99622,
-      "timestamp_str": "2026-12-16 18:17:06"
-    },
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "description": "[1/3] Build JATS XML extractor (jats.py) and live Europe PMC/Crossref/OpenAlex sweep engine (sweep.py) via subagent; [2/3] Vectorize PRNG detector (prng.py) and upgrade reproduce.py verifier (evidence.py) for all 5 detectors via subagent; [3/3] Wire litmus sweep CLI, pass aikit check litmus, and run live Europe PMC audit sweep",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "End-to-end live discovery of mathematically verifiable anomalies (PRNG, GRIM/GRIMMER, statcheck, duplicates, retracted citations) with offline proof packs and PNG cards",
-        "mitigation": "Strict disjoint file ownership per subagent, vectorized NumPy PRNG matching, bounded stream caps, atomic writes, and offline fixture unit tests",
-        "risks": "contract: Europe PMC XML/ZIP variability; dependency: numpy vectorized stride views; concurrency: parallel subagent file conflicts; state: partial cache or sweep output writes",
-        "why": "Enable real-world automated sweeps of peer-reviewed open-access papers with fast vectorized PRNG scanning and full JATS + supplementary table auditing"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "470df3bf5713abbb019b494a03a26561e33e1901cea475f9480650257cad85b7",
-      "status": "in_progress",
-      "task_id": "T02-litmus-v2-sweep",
-      "timestamp": 1797434341.56556,
-      "timestamp_str": "2026-12-16 18:19:01",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "antigravity:a7dc0ac2",
       "checklists": "passed",
@@ -408,6 +349,65 @@
       "task_id": "T07-litmus-v7-verifier-integrity",
       "timestamp": 1797580350.73873,
       "timestamp_str": "2026-12-18 10:52:30"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add concurrent sweep worker pool (--workers), thread-safe cache in-flight dedupe + per-host HTTP throttle, shared cache batch runner (litmus batch), atomic PNG card writes, and deterministic ordering; [2/2] Update README/ADR, verify 84-test suite + 6/6 AIKit gates, confirm offline 50-paper replay, deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Overlaps HTTP latency across papers and batch queries, avoids duplicate downloads and 429 storms, isolates per-job outputs, preserves deterministic JSON order, and remains cache-safe across threads/processes",
+        "mitigation": "Offline tests for parallel order, max-active overlap, single-fetch dedupe, batch isolation, CLI defaults/errors; 84/84 tests pass and offline 50-paper replay reproduces identical 1 verified pack",
+        "risks": "contract: run_sweep adds workers/cache parameters, CLI --workers and batch subcommand; dependency: stdlib concurrent.futures/threading only; concurrency: cache in-flight lock refcount, global host throttle slots, lru_cache read-only numpy streams; state: existing atomic temp+replace writes cover cache and cards, per-job output dirs isolate batch",
+        "why": "run_sweep audited papers sequentially and multiple concurrent analysis jobs lacked duplicate-fetch protection, polite host throttling, atomic card writes, and a manifest-driven batch command"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "49b2c6dbc3408348d5a605cff81ddc6997a054fd0ce777c3abe789307e6a3a43",
+      "status": "in_progress",
+      "task_id": "T08-litmus-v8-concurrency",
+      "timestamp": 1797584832.21194,
+      "timestamp_str": "2026-12-18 12:07:12",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] Concurrency support delivered: sweep --workers thread pool (deterministic order), thread-safe cache in-flight dedupe, per-host HTTP throttle, shared-cache litmus batch manifest runner, atomic PNG card writes; 6/6 AIKit gates passed, 84/84 tests (8.6s); offline 50-paper replay with workers=4: 49 audited, 1 verified GRIM pack, 31.6s vs 35.1s sequential",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T08-litmus-v8-concurrency",
+      "timestamp": 1797584904.59644,
+      "timestamp_str": "2026-12-18 12:08:24",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T08-litmus-v8-concurrency' completed successfully.",
+      "head": "488ebca72d051b126d3c0a2753e3e06114000809",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T08-litmus-v8-concurrency",
+      "timestamp": 1797584947.9028,
+      "timestamp_str": "2026-12-18 12:09:07"
     }
   ],
   "version": 1
