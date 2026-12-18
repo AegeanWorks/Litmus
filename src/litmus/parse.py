@@ -1,4 +1,4 @@
-"""Exact-decimal numeric parsing and CSV/TSV/XLSX table loaders."""
+"""Exact-decimal numeric parsing and CSV/TSV/XLSX/XLS/DOCX/PDF table loaders."""
 
 from __future__ import annotations
 
@@ -647,13 +647,139 @@ def load_docx_tables(
     return tuple(tables)
 
 
+_PDF_NUMERIC_TOKEN_RE = re.compile(
+    r"^[+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+)?$"
+)
+_PDF_FIELD_SPLIT_RE = re.compile(r"\s{2,}|\t+")
+_PDF_MIN_TABLE_ROWS = 10
+_PDF_MAX_TABLE_ROWS = 500
+_PDF_HEADER_LOOKBACK = 3
+
+
+def extract_pdf_pages(path: Path) -> list[str]:
+    """Extract per-page plain text from a PDF supplement using pypdf."""
+    from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
+
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted:
+            raise ValueError(f"Encrypted PDF supplement is not supported: {path.name}")
+        pages: list[str] = []
+        for page in reader.pages:
+            pages.append(page.extract_text() or "")
+    except (OSError, ValueError, KeyError, TypeError, PdfReadError) as exc:
+        raise ValueError(f"Unsupported PDF supplement {path.name}: {exc}") from exc
+    return pages
+
+
+def _split_pdf_fields(line: str) -> list[str]:
+    stripped = line.strip()
+    if not stripped:
+        return []
+    parts = [part.strip() for part in _PDF_FIELD_SPLIT_RE.split(stripped) if part.strip()]
+    if len(parts) >= 2:
+        return parts
+    return stripped.split()
+
+
+def _is_pdf_numeric_field(cell: str) -> bool:
+    cleaned = cell.replace(",", "").strip()
+    return bool(cleaned) and bool(_PDF_NUMERIC_TOKEN_RE.match(cleaned))
+
+
+def _pdf_numeric_mask(fields: list[str]) -> tuple[bool, ...]:
+    return tuple(_is_pdf_numeric_field(cell) for cell in fields)
+
+
+def _pdf_header_for_run(lines: list[str], start: int, width: int, table_index: int) -> tuple[str, ...]:
+    for back in range(start - 1, max(-1, start - 1 - _PDF_HEADER_LOOKBACK), -1):
+        fields = _split_pdf_fields(lines[back])
+        if len(fields) != width:
+            continue
+        if all(_is_pdf_numeric_field(cell) for cell in fields):
+            continue
+        headers: list[str] = []
+        seen: dict[str, int] = {}
+        for idx, cell in enumerate(fields, start=1):
+            name = cell.strip() or f"col_{idx}"
+            count = seen.get(name, 0) + 1
+            seen[name] = count
+            headers.append(name if count == 1 else f"{name}_{count}")
+        return tuple(headers)
+    return tuple(f"col_{idx}" for idx in range(1, width + 1))
+
+
+def load_pdf_tables(
+    path: Path,
+    *,
+    pages: list[str] | None = None,
+    caption: str = "",
+    surrounding_text: str = "",
+) -> tuple[PaperTable, ...]:
+    """Reconstruct consistent numeric table runs from PDF supplement pages."""
+    file_hash = sha256_file(path)
+    page_texts = pages if pages is not None else extract_pdf_pages(path)
+    tables: list[PaperTable] = []
+    for page_num, page_text in enumerate(page_texts, start=1):
+        lines = [line.strip() for line in page_text.splitlines() if line.strip()]
+        pos = 0
+        table_idx = 0
+        while pos < len(lines):
+            fields = _split_pdf_fields(lines[pos])
+            mask = _pdf_numeric_mask(fields)
+            if len(fields) < 2 or len(mask) != len(fields) or sum(mask) < 1:
+                pos += 1
+                continue
+            run: list[list[str]] = [fields]
+            cursor = pos + 1
+            while cursor < len(lines) and len(run) < _PDF_MAX_TABLE_ROWS:
+                next_fields = _split_pdf_fields(lines[cursor])
+                if len(next_fields) != len(fields):
+                    break
+                if _pdf_numeric_mask(next_fields) != mask:
+                    break
+                run.append(next_fields)
+                cursor += 1
+            if len(run) < _PDF_MIN_TABLE_ROWS:
+                pos += 1
+                continue
+            table_idx += 1
+            headers = _pdf_header_for_run(lines, pos, len(fields), table_idx)
+            table_caption = f"PDF {path.name} page {page_num}"
+            if pos > 0:
+                context_parts: list[str] = []
+                for context_line in lines[max(0, pos - 2) : pos]:
+                    cleaned = " ".join(context_line.split())[:160]
+                    if cleaned and cleaned not in context_parts:
+                        context_parts.append(cleaned)
+                if context_parts:
+                    table_caption = f"{table_caption} | {' | '.join(context_parts)}"
+            if caption:
+                table_caption = f"{caption} | {table_caption}"
+            tables.append(
+                PaperTable(
+                    table_id=f"{path.stem}:p{page_num}:t{table_idx}",
+                    source_file=path.name,
+                    source_sha256=file_hash,
+                    headers=headers,
+                    rows=tuple(tuple(row) for row in run),
+                    caption=table_caption,
+                    surrounding_text=surrounding_text,
+                    sheet_name=f"p{page_num}",
+                )
+            )
+            pos = cursor
+    return tuple(tables)
+
+
 def load_tables_from_path(
     path: Path,
     *,
     caption: str = "",
     surrounding_text: str = "",
 ) -> tuple[PaperTable, ...]:
-    """Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx)."""
+    """Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx, .pdf)."""
     suffix = path.suffix.lower()
     if suffix in {".csv", ".tsv"}:
         return (
@@ -681,6 +807,13 @@ def load_tables_from_path(
             caption=caption,
             surrounding_text=surrounding_text,
         )
+    if suffix == ".pdf":
+        return load_pdf_tables(
+            path,
+            caption=caption,
+            surrounding_text=surrounding_text,
+        )
     raise ValueError(
-        f"Unsupported table format: {path.suffix!r} (expected .csv, .tsv, .xlsx, .xls, or .docx)"
+        "Unsupported table format: "
+        f"{path.suffix!r} (expected .csv, .tsv, .xlsx, .xls, .docx, or .pdf)"
     )

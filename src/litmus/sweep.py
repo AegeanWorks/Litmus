@@ -28,10 +28,9 @@ from litmus.ingest import (
     ContentCache,
     FetchFn,
     extract_crossref_retractions,
-    extract_tables_from_suppl_zip,
+    extract_suppl_zip_bundle,
     fetch_crossref_work,
-    fetch_direct_suppl_images,
-    fetch_direct_suppl_tables,
+    fetch_direct_suppl_bundle,
     fetch_ncbi_pmc_xml,
     fetch_openalex_work,
     ncbi_pmc_xml_url,
@@ -45,6 +44,7 @@ from litmus.jats import (
     extract_jats_plain_text,
     extract_jats_stat_claims,
     extract_jats_tables,
+    extract_stat_claims_from_text,
     extract_suppl_hrefs,
     extract_table_grim_triples,
 )
@@ -236,21 +236,27 @@ def _already_retracted_result(
     }
 
 
-def _fetch_suppl_tables(
+def _fetch_suppl_archive(
     pmcid: str,
     cache: ContentCache,
     warnings: list[str],
-) -> tuple[PaperTable, ...]:
+    *,
+    want_images: bool = False,
+) -> tuple[tuple[PaperTable, ...], list[tuple[str, list[str]]], tuple[PaperImage, ...]]:
     encoded = urllib.parse.quote(pmcid, safe="")
     url = f"{_EPMC_REST_BASE}/{encoded}/supplementaryFiles?includeInlineImage=n"
     try:
         resp = cache.fetch(url)
         with tempfile.TemporaryDirectory() as tmp_dir:
-            return extract_tables_from_suppl_zip(resp.body, Path(tmp_dir))
+            return extract_suppl_zip_bundle(
+                resp.body,
+                Path(tmp_dir),
+                max_images=8 if want_images else 0,
+            )
     except _SUPPL_ERRORS as exc:
         _close_http_error(exc)
         warnings.append(f"Supplementary ZIP skipped for {pmcid}: {exc}")
-        return ()
+        return (), [], ()
 
 
 def _audit_citations(
@@ -550,34 +556,43 @@ def audit_paper_from_epmc_record(
                 paper_text = plain
 
     suppl_tables: tuple[PaperTable, ...] = ()
+    suppl_pdf_texts: list[tuple[str, list[str]]] = []
+    images: tuple[PaperImage, ...] = ()
     if check_suppl and pmcid and str(record.get("hasSuppl") or "").upper() == "Y":
         encoded = urllib.parse.quote(pmcid, safe="")
         source_urls.append(f"{_EPMC_REST_BASE}/{encoded}/supplementaryFiles?includeInlineImage=n")
-        suppl_tables = _fetch_suppl_tables(pmcid, cache, warnings)
-    if check_suppl and not suppl_tables and pmcid and suppl_hrefs:
+        suppl_tables, suppl_pdf_texts, images = _fetch_suppl_archive(
+            pmcid, cache, warnings, want_images=check_images
+        )
+    need_direct_tables = (
+        check_suppl and not suppl_tables and not suppl_pdf_texts and bool(suppl_hrefs)
+    )
+    need_direct_images = check_images and not images and bool(suppl_hrefs)
+    if need_direct_tables or need_direct_images:
         with tempfile.TemporaryDirectory() as tmp_dir:
-            direct_tables, direct_urls, direct_warnings = fetch_direct_suppl_tables(
+            d_tables, d_pdf_texts, d_images, d_urls, d_warnings = fetch_direct_suppl_bundle(
                 cache,
                 doi,
                 suppl_hrefs,
                 Path(tmp_dir),
+                want_tables=need_direct_tables,
+                want_images=need_direct_images,
             )
-        suppl_tables = direct_tables
-        source_urls.extend(direct_urls)
-        warnings.extend(direct_warnings)
-
-    images: tuple[PaperImage, ...] = ()
-    if check_images and suppl_hrefs:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            fetched_images, image_urls, image_warnings = fetch_direct_suppl_images(
-                cache,
-                doi,
-                suppl_hrefs,
-                Path(tmp_dir),
+        if need_direct_tables:
+            suppl_tables = d_tables
+            suppl_pdf_texts = d_pdf_texts
+        if need_direct_images:
+            images = d_images
+        source_urls.extend(d_urls)
+        warnings.extend(d_warnings)
+    for pdf_name, pdf_pages in suppl_pdf_texts:
+        for page_num, page_text in enumerate(pdf_pages, start=1):
+            stat_claims.extend(
+                extract_stat_claims_from_text(
+                    page_text,
+                    location_prefix=f"PDF {pdf_name}:p{page_num}:",
+                )
             )
-        images = fetched_images
-        source_urls.extend(image_urls)
-        warnings.extend(image_warnings)
 
     all_tables = jats_tables + suppl_tables
     findings: list[Finding] = []
@@ -595,7 +610,8 @@ def audit_paper_from_epmc_record(
         findings.extend(detect_duplicate_blocks(all_tables))
     if images:
         findings.extend(detect_image_anomalies(images))
-    findings.extend(_audit_table_grim(jats_tables))
+    pdf_tables = tuple(t for t in suppl_tables if t.source_file.lower().endswith(".pdf"))
+    findings.extend(_audit_table_grim(jats_tables + pdf_tables))
     findings.extend(_audit_stat_claims(stat_claims))
     findings.extend(
         _audit_citations(

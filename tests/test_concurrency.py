@@ -40,6 +40,7 @@ class TestConcurrentSweep(unittest.TestCase):
     def test_sweep_workers_run_papers_concurrently_and_preserve_order(self) -> None:
         lock = threading.Lock()
         state = {"active": 0, "max_active": 0}
+        overlap = threading.Event()
 
         def fake_fetch(url: str, headers: dict[str, str], timeout: float) -> bytes:
             if "esearch.fcgi" in url:
@@ -50,8 +51,10 @@ class TestConcurrentSweep(unittest.TestCase):
                 with lock:
                     state["active"] += 1
                     state["max_active"] = max(state["max_active"], state["active"])
+                    if state["active"] >= 2:
+                        overlap.set()
                 try:
-                    time.sleep(0.08)
+                    overlap.wait(timeout=1.0)
                     for pmcid, n in (("9900001", "1"), ("9900002", "2"), ("9900003", "3")):
                         if f"id={pmcid}" in url:
                             return _MINIMAL_JATS.format(n=n).encode("utf-8")
@@ -125,6 +128,7 @@ class TestBatchRun(unittest.TestCase):
     def test_batch_runs_jobs_concurrently_and_isolates_failures(self) -> None:
         lock = threading.Lock()
         state = {"active": 0, "max_active": 0}
+        overlap = threading.Event()
 
         def fake_fetch(url: str, headers: dict[str, str], timeout: float) -> bytes:
             if "esearch.fcgi" in url:
@@ -137,8 +141,10 @@ class TestBatchRun(unittest.TestCase):
                 with lock:
                     state["active"] += 1
                     state["max_active"] = max(state["max_active"], state["active"])
+                    if state["active"] >= 2:
+                        overlap.set()
                 try:
-                    time.sleep(0.08)
+                    overlap.wait(timeout=1.0)
                     n = "1" if "id=8800001" in url else "2"
                     return _MINIMAL_JATS.format(n=n).encode("utf-8")
                 finally:

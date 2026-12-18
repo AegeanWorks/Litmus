@@ -537,9 +537,11 @@ def _snippet_around(text: str, start: int, end: int, radius: int = 35) -> str:
     return _SPACE_RE.sub(" ", text[lo:hi]).strip()
 
 
-def extract_jats_stat_claims(xml_text: str) -> list[dict[str, Any]]:
-    """Extract APA-style test statistics and mean ± SD (n = N) triples from JATS text."""
-    plain = extract_jats_plain_text(xml_text)
+def _extract_stat_claims_from_plain(
+    plain: str,
+    *,
+    location_prefix: str = "",
+) -> list[dict[str, Any]]:
     if not plain:
         return []
 
@@ -586,7 +588,7 @@ def extract_jats_stat_claims(xml_text: str) -> list[dict[str, Any]]:
                 "p_operator": p_op,
                 "p_raw": p_raw,
                 "snippet": snippet,
-                "location": f"Text:{label}({df_desc})#{stat_idx}",
+                "location": f"{location_prefix}Text:{label}({df_desc})#{stat_idx}",
             }
         )
 
@@ -618,11 +620,27 @@ def extract_jats_stat_claims(xml_text: str) -> list[dict[str, Any]]:
                 "sd_raw": sd_raw,
                 "n": n_val,
                 "snippet": snippet,
-                "location": f"Text:M={mean_raw}(n={n_val})#{mean_idx}",
+                "location": f"{location_prefix}Text:M={mean_raw}(n={n_val})#{mean_idx}",
             }
         )
 
     return claims
+
+
+def extract_jats_stat_claims(xml_text: str) -> list[dict[str, Any]]:
+    """Extract APA-style test statistics and mean ± SD (n = N) triples from JATS text."""
+    return _extract_stat_claims_from_plain(extract_jats_plain_text(xml_text))
+
+
+def extract_stat_claims_from_text(
+    text: str,
+    *,
+    location_prefix: str = "",
+) -> list[dict[str, Any]]:
+    """Extract APA-style test statistics and mean ± SD (n = N) triples from plain text."""
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    plain = "\n".join(line for line in lines if line)
+    return _extract_stat_claims_from_plain(plain, location_prefix=location_prefix)
 
 
 def extract_suppl_hrefs(xml_bytes: bytes) -> tuple[str, ...]:

@@ -112,7 +112,7 @@ class TestDuplicateFalsePositiveGuards(unittest.TestCase):
         self.assertEqual(hits[0].tier, ConfidenceTier.NEEDS_HUMAN_REVIEW)
         self.assertFalse(hits[0].public_eligible)
 
-    def test_xlsx_cross_sheet_copies_are_skipped(self) -> None:
+    def test_xlsx_cross_sheet_copies_surface_at_review_tier(self) -> None:
         vals = [12.34, 15.67, 18.91, 21.05, 14.22, 19.88, 23.41, 16.79, 20.11, 13.55]
         table1 = PaperTable(
             table_id="workbook:raw",
@@ -128,7 +128,11 @@ class TestDuplicateFalsePositiveGuards(unittest.TestCase):
             headers=("24hr GP",),
             rows=tuple((f"{v:.2f}",) for v in vals),
         )
-        self.assertEqual(detect_duplicate_blocks((table1, table2)), [])
+        hits = detect_duplicate_blocks((table1, table2))
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].code, "DUP_IDENTICAL")
+        self.assertEqual(hits[0].tier, ConfidenceTier.NEEDS_HUMAN_REVIEW)
+        self.assertFalse(hits[0].public_eligible)
 
     def test_error_and_axis_columns_are_skipped(self) -> None:
         errs = [0.000515481, 0.000720542, 0.000470933, 0.00053033, 5.44472e-05,

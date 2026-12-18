@@ -6,7 +6,7 @@ Local-first scientific data forensics: audit peer-reviewed papers for PRNG-seede
 
 ## ⚡ 30-Second Cold-Start Quick Reference
 
-- **Runtime Prerequisites**: Python 3.11+ (`numpy`, `scipy`, `Pillow`, `openpyxl`, `xlrd` declared in `pyproject.toml`)
+- **Runtime Prerequisites**: Python 3.11+ (`numpy`, `scipy`, `Pillow`, `openpyxl`, `xlrd`, `pypdf` declared in `pyproject.toml`)
 - **Canonical Regression Shield Gate**:
 ```bash
 python -m unittest discover -s tests
@@ -14,7 +14,7 @@ python -m unittest discover -s tests
 
 ### Quick CLI Usage
 ```bash
-# Audit a supplementary CSV/TSV/XLSX/XLS/DOCX table and emit reproducible evidence packs + PNG card + X thread draft
+# Audit a supplementary CSV/TSV/XLSX/XLS/DOCX/PDF table and emit reproducible evidence packs + PNG card + X thread draft
 PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/example --title "Paper Title" --journal "Nature" --year 2026 --render-card
 
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
@@ -40,9 +40,10 @@ PYTHONPATH=src python -m litmus.cli batch jobs.json --workers 4 --executor threa
 (`journals.plos.org`, PLOS One plus Biology, Genetics, Computational Biology, Pathogens, Medicine,
 NTDs, Digital Health, Water and Climate) and Springer Nature (`static-content.springer.com`,
 including *Nature Communications* and *Scientific Reports*) when Europe PMC's supplementary ZIP
-endpoint is unavailable. Direct `.csv`, `.tsv`, `.xlsx`, `.docx` and `.zip` (tabular members only)
-supplements are parsed; multi-block worksheets are split into panel blocks with merged-cell header
-resolution, and discovery uses a fixed 200-paper window so `--offline` replays work at any `--limit`.
+endpoint is unavailable. Direct `.csv`, `.tsv`, `.xlsx`, `.xls`, `.docx`, `.pdf` and `.zip`
+(tabular/PDF/image members) supplements are parsed; multi-block worksheets are split into panel
+blocks with merged-cell header resolution, and discovery uses a fixed 200-paper window so `--offline`
+replays work at any `--limit`.
 Pass `--full-seeds` to scan the full PRNG seed bank (0–1000, 1990–2026, magic seeds) instead of the
 compact seed bank, `--include-review` to also write packs for `NEEDS_HUMAN_REVIEW` findings (never
 auto-posted), and `--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER,
@@ -93,12 +94,22 @@ GRIM + GRIMMER count as one class).
   `0..N` plus magic seeds on top of `--full-seeds`.
 - **Legacy Excel:** `.xls` supplements are parsed with `xlrd` (legacy BIFF workbooks) and fall back
   to tab/comma UTF-8 text when a `.xls` file is actually a text export.
+- **PDF supplements:** publisher-hosted `.pdf` supplements (and PDFs inside supplementary ZIPs) are
+  read with `pypdf`. Per-page text is scanned for APA test statistics and `mean ± SD (n = ...)`
+  claims with `PDF <file>:p<page>:` locations, and consistent numeric line runs (>=10 rows) are
+  reconstructed into `PaperTable`s for PRNG and duplicate scans; PDF tables with explicit `N =`
+  headers are also GRIM/GRIMMER-checked.
 - **Image forensics (`--check-images`):** direct supplementary images (`.png`, `.jpg`, `.tif`,
-  `.bmp`, `.gif`) from PLOS/Springer JATS hrefs are fingerprinted with Pillow. Byte-identical
+  `.bmp`, `.gif`) from PLOS/Springer JATS hrefs and images embedded inside supplementary ZIPs
+  (Europe PMC and direct `.zip` downloads) are fingerprinted with Pillow. Byte-identical
   (`IMAGE_IDENTICAL_BYTES`) and pixel-identical (`IMAGE_IDENTICAL_PIXELS`) images are
   `VERIFIED_ANOMALY`; near-duplicate dHash matches and within-image identical 32x32 grayscale block
   pairs are conservative `NEEDS_HUMAN_REVIEW` findings. Default off to avoid downloading large
   figure files.
+- **Cross-sheet duplicates:** identical/offset/affine numeric columns across different worksheets of
+  the same `.xlsx` workbook now surface as `NEEDS_HUMAN_REVIEW` (never auto-verified), deduplicated so
+  one shared series reported on many sheets produces one finding instead of every pairwise
+  combination.
 
 Example `jobs.json`:
 ```json
@@ -143,9 +154,9 @@ litmus/
 │       ├── __init__.py       <- Package version
 │       ├── models.py         <- Frozen DTOs (ParsedNumber, PaperTable, PaperImage, Finding, ConfidenceTier)
 │       ├── io_utils.py       <- Atomic writes (temp+fsync+replace), SHA-256, canonical JSON
-│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/XLS/DOCX loader (panel-splitting merged-cell blocks)
+│       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/XLS/DOCX/PDF loader (panel-splitting, PDF numeric runs)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
-│       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer tables/images
+│       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer tables/PDFs/images
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
 │       ├── sweep_state.py    <- Append-only JSONL sweep checkpoint (query/source keyed) and progress event helpers
 │       ├── sweep_executor.py <- Thread/process worker execution with checkpoint resume, deterministic order, progress events

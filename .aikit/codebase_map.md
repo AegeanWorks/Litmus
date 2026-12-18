@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `38`
-- **Total Classes**: `44`
-- **Total Top-Level Functions**: `179`
-- **Total Class Methods**: `119`
-- **Total Source Lines**: `11235`
+- **Total Python Modules**: `39`
+- **Total Classes**: `47`
+- **Total Top-Level Functions**: `194`
+- **Total Class Methods**: `127`
+- **Total Source Lines**: `11871`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`38` module(s))
+- **Indexed**: python (`39` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -97,7 +97,7 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `293` lines
+**Size**: `297` lines
 
 **Functions:**
 - `def _is_index_header(name)`
@@ -198,7 +198,7 @@
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `588` lines
+**Size**: `670` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -228,10 +228,12 @@
 - `def fetch_ncbi_pmc_xml(cache, pmcid)` - *Fetch full-text JATS XML from NCBI PMC efetch.*
 - `def _normalize_openalex_work(item)`
 - `def search_openalex_oa(cache, *, year, per_page, search_query)` - *Search OpenAlex open-access works and normalize into sweep record format.*
-- `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes, max_members, max_total_bytes)` - *Safely extract tabular supplementary files (.csv, .tsv, .xlsx, .docx) from a ZIP.*
+- `def extract_suppl_zip_bundle(zip_bytes, extract_dir, *, max_member_bytes, max_members, max_total_bytes, max_images)` - *Extract tabular, PDF, and optional image members from a supplementary ZIP.*
+- `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes, max_members, max_total_bytes)` - *Safely extract tabular and PDF supplementary files from a ZIP.*
 - `def direct_suppl_url(doi, href)` - *Map a JATS supplementary-material href to a PLOS or Springer Nature direct URL.*
-- `def fetch_direct_suppl_tables(cache, doi, hrefs, extract_dir, *, max_file_bytes)` - *Fetch publisher-hosted supplementary tables directly from JATS hrefs.*
-- `def fetch_direct_suppl_images(cache, doi, hrefs, extract_dir, *, max_images, max_file_bytes)` - *Fetch publisher-hosted supplementary images directly from JATS hrefs and fingerprint them.*
+- `def fetch_direct_suppl_bundle(cache, doi, hrefs, extract_dir, *, want_tables, want_images, max_images, max_file_bytes)` - *Fetch publisher-hosted supplementary tables, PDFs, images, and ZIPs from JATS hrefs.*
+- `def fetch_direct_suppl_tables(cache, doi, hrefs, extract_dir, *, max_file_bytes)` - *Fetch publisher-hosted supplementary tables (including PDF/ZIP tables) from JATS hrefs.*
+- `def fetch_direct_suppl_images(cache, doi, hrefs, extract_dir, *, max_images, max_file_bytes)` - *Fetch publisher-hosted supplementary images (including images inside ZIPs) from JATS hrefs.*
 
 ---
 
@@ -253,7 +255,7 @@
 ### [`src/litmus/jats.py`](src/litmus/jats.py)
 > *JATS full-text XML parser for tables, bibliography citations, stat claims, and suppl links.*
 
-**Size**: `702` lines
+**Size**: `720` lines
 
 **Functions:**
 - `def _local_name(tag)`
@@ -274,7 +276,9 @@
 - `def _walk_plain_text(elem, parts)`
 - `def extract_jats_plain_text(xml_text)` - *Convert JATS XML (or fragment/plain text) to clean block-separated plain text.*
 - `def _snippet_around(text, start, end, radius)`
+- `def _extract_stat_claims_from_plain(plain, *, location_prefix)`
 - `def extract_jats_stat_claims(xml_text)` - *Extract APA-style test statistics and mean ± SD (n = N) triples from JATS text.*
+- `def extract_stat_claims_from_text(text, *, location_prefix)` - *Extract APA-style test statistics and mean ± SD (n = N) triples from plain text.*
 - `def extract_suppl_hrefs(xml_bytes)` - *Extract xlink:href targets from supplementary-material and media tags.*
 - `def _extract_first_text(elements)`
 - `def extract_jats_metadata(xml_bytes)` - *Extract DOI, title, journal title, and publication year from JATS front matter.*
@@ -301,9 +305,9 @@
 ---
 
 ### [`src/litmus/parse.py`](src/litmus/parse.py)
-> *Exact-decimal numeric parsing and CSV/TSV/XLSX table loaders.*
+> *Exact-decimal numeric parsing and CSV/TSV/XLSX/XLS/DOCX/PDF table loaders.*
 
-**Size**: `686` lines
+**Size**: `819` lines
 
 **Functions:**
 - `def normalize_p_value(raw)` - *Normalize plain or scientific-notation p-values (e.g. '5.8 × 10⁻⁴') to a decimal string.*
@@ -323,7 +327,13 @@
 - `def load_xls_tables(path, *, caption, surrounding_text)` - *Load legacy Excel .xls worksheets via xlrd, falling back to delimited UTF-8 text.*
 - `def _docx_cell_text(cell)`
 - `def load_docx_tables(path, *, caption, surrounding_text, max_xml_bytes)` - *Extract tables from a Word .docx supplement using only the standard library.*
-- `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx).*
+- `def extract_pdf_pages(path)` - *Extract per-page plain text from a PDF supplement using pypdf.*
+- `def _split_pdf_fields(line)`
+- `def _is_pdf_numeric_field(cell)`
+- `def _pdf_numeric_mask(fields)`
+- `def _pdf_header_for_run(lines, start, width, table_index)`
+- `def load_pdf_tables(path, *, pages, caption, surrounding_text)` - *Reconstruct consistent numeric table runs from PDF supplement pages.*
+- `def load_tables_from_path(path, *, caption, surrounding_text)` - *Dispatch table loading by file extension (.csv, .tsv, .xlsx, .xls, .docx, .pdf).*
 
 ---
 
@@ -341,7 +351,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `1076` lines
+**Size**: `1092` lines
 
 **Functions:**
 - `def _has_integer_scale_evidence(text)`
@@ -351,7 +361,7 @@
 - `def _check_retraction_gate(doi, cache, warnings)`
 - `def _fetch_fulltext_with_fallback(pmcid, *, in_epmc, cache, warnings)`
 - `def _already_retracted_result(*, doi, pmcid, title, retraction_notices, warnings)`
-- `def _fetch_suppl_tables(pmcid, cache, warnings)`
+- `def _fetch_suppl_archive(pmcid, cache, warnings, *, want_images)`
 - `def _audit_citations(citations, cache, max_citations, *, paper_title, paper_journal, paper_abstract)`
 - `def _audit_stat_claims(stat_claims)`
 - `def _table_row_context(table, row_idx)`
@@ -440,7 +450,7 @@
 ### [`tests/test_concurrency.py`](tests/test_concurrency.py)
 > *Offline tests for concurrent sweep workers, cache dedupe, batch runs, and CLI flags.*
 
-**Size**: `246` lines
+**Size**: `252` lines
 
 **Classes:**
 - `class TestConcurrentSweep`
@@ -491,7 +501,7 @@
 ### [`tests/test_false_positive_guards.py`](tests/test_false_positive_guards.py)
 > *Offline regression tests for false-positive guards in duplicate and statcheck detectors.*
 
-**Size**: `203` lines
+**Size**: `207` lines
 
 **Classes:**
 - `class TestDuplicateFalsePositiveGuards`
@@ -500,7 +510,7 @@
   - Method `.test_cross_table_identical_headers_downgrade_to_review()`
   - Method `.test_within_table_identical_columns_still_verified()`
   - Method `.test_cross_table_different_headers_also_downgrade_to_review()`
-  - Method `.test_xlsx_cross_sheet_copies_are_skipped()`
+  - Method `.test_xlsx_cross_sheet_copies_surface_at_review_tier()`
   - Method `.test_error_and_axis_columns_are_skipped()`
 - `class TestThreadLengthGuard`
   - Method `.test_long_location_is_shortened_to_fit_280_chars()`
@@ -629,6 +639,33 @@
 
 **Functions:**
 - `def _make_prng_zip_bytes()`
+
+---
+
+### [`tests/test_v10_supplements.py`](tests/test_v10_supplements.py)
+> *Offline tests for v10: PDF supplement parsing, ZIP images, and cross-sheet duplicate alerts.*
+
+**Size**: `373` lines
+
+**Classes:**
+- `class TestPdfSupplementParsing`
+  - Method `.test_extract_pdf_pages_and_numeric_tables()`
+  - Method `.test_pdf_numeric_tables_are_scanned_for_prng()`
+  - Method `.test_pdf_text_claims_extract_statcheck_and_grim()`
+  - Method `.test_direct_pdf_supplement_url_and_audit()`
+- `class TestZipImagesAndBundles`
+  - Method `.test_epmc_suppl_zip_extracts_images_and_detects_duplicates()`
+  - Method `.test_direct_zip_images_are_extracted_and_images_only_fetch()`
+  - Method `.test_zip_bundle_extracts_pdf_texts_and_tables()`
+- `class TestCrossSheetDuplicates`
+  - Method `.test_identical_cross_sheet_copies_are_deduplicated()`
+
+**Functions:**
+- `def _make_pdf(pages_lines)` - *Build a minimal valid PDF with Helvetica text lines on each page.*
+- `def _png_bytes(image, fmt)`
+- `def _gradient_image(width, height)`
+- `def _jats_with_href(href, doi)`
+- `def _prng_csv_table_lines(count)`
 
 ---
 

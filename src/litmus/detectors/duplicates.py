@@ -265,29 +265,33 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
 
     total_pairs = len(columns) * (len(columns) - 1) // 2
     findings: list[Finding] = []
+    seen_cross: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
     for i in range(len(columns)):
         for j in range(i + 1, len(columns)):
-            loc_a, table_a, file_a, sheet_a, series_a = columns[i]
-            loc_b, table_b, file_b, sheet_b, series_b = columns[j]
-            same_workbook_sheet = bool(sheet_a) and file_a == file_b and sheet_a == sheet_b
-            if (
-                table_a != table_b
-                and (file_a.endswith(".xlsx") or file_b.endswith(".xlsx"))
-                and not same_workbook_sheet
-            ):
-                # Different worksheets in a supplementary workbook commonly reuse inputs/views.
-                # Blocks split from the same worksheet stay comparable at review tier.
-                continue
+            loc_a, table_a, _file_a, _sheet_a, series_a = columns[i]
+            loc_b, table_b, _file_b, _sheet_b, series_b = columns[j]
             hit = _check_pair(
                 series_a,
                 series_b,
                 loc_a=loc_a,
                 loc_b=loc_b,
                 total_pairs=max(1, total_pairs),
-                # Cross-table/panel copies may be shared controls or derived analysis views;
+                # Cross-table/sheet/panel copies may be shared inputs or derived analysis views;
                 # only same-table exact duplicates are auto-verified.
                 force_review=(table_a != table_b),
             )
-            if hit is not None:
-                findings.append(hit)
+            if hit is None:
+                continue
+            if table_a != table_b:
+                pair = sorted(
+                    (
+                        tuple(str(v) for v in hit.proof.get("values_a", [])),
+                        tuple(str(v) for v in hit.proof.get("values_b", [])),
+                    )
+                )
+                key = (hit.code, pair[0], pair[1])
+                if key in seen_cross:
+                    continue
+                seen_cross.add(key)
+            findings.append(hit)
     return findings

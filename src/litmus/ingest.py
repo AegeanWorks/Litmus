@@ -21,7 +21,7 @@ from litmus import __version__
 from litmus.detectors.images import build_paper_image
 from litmus.io_utils import canonical_json_dumps, sha256_bytes, write_atomic, write_atomic_text
 from litmus.models import PaperImage, PaperTable
-from litmus.parse import load_tables_from_path
+from litmus.parse import extract_pdf_pages, load_pdf_tables, load_tables_from_path
 
 FetchFn = Callable[[str, dict[str, str], float], bytes]
 _RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -29,9 +29,10 @@ _DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNO
 _PMCID_RE = re.compile(r"(PMC\d+)", re.IGNORECASE)
 _PLOS_SUPPL_RE = re.compile(r"^(p[a-z]{3})\.(\d+)\.(s\d+)\.[A-Za-z0-9]+$", re.IGNORECASE)
 _SPRINGER_SUPPL_RE = re.compile(r"_MOESM\d+_ESM\.[A-Za-z0-9]+$", re.IGNORECASE)
-_TABULAR_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".xls", ".docx"})
+_TABULAR_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".xls", ".docx", ".pdf"})
 _IMAGE_SUPPL_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif"})
 _DIRECT_SUPPL_SUFFIXES = _TABULAR_SUPPL_SUFFIXES | _IMAGE_SUPPL_SUFFIXES | {".zip"}
+_SUPPL_PARSE_ERRORS = (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError)
 _PLOS_JOURNAL_SLUGS = {
     "pone": "plosone",
     "pbio": "plosbiology",
@@ -407,17 +408,20 @@ def search_openalex_oa(
     return records, digest
 
 
-def extract_tables_from_suppl_zip(
+def extract_suppl_zip_bundle(
     zip_bytes: bytes,
     extract_dir: Path,
     *,
     max_member_bytes: int = 50 * 1024 * 1024,
     max_members: int = 200,
     max_total_bytes: int = 200 * 1024 * 1024,
-) -> tuple[PaperTable, ...]:
-    """Safely extract tabular supplementary files (.csv, .tsv, .xlsx, .docx) from a ZIP."""
+    max_images: int = 0,
+) -> tuple[tuple[PaperTable, ...], list[tuple[str, list[str]]], tuple[PaperImage, ...]]:
+    """Extract tabular, PDF, and optional image members from a supplementary ZIP."""
     extract_dir.mkdir(parents=True, exist_ok=True)
     tables: list[PaperTable] = []
+    pdf_texts: list[tuple[str, list[str]]] = []
+    images: list[PaperImage] = []
     extracted = 0
     total_bytes = 0
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
@@ -426,7 +430,10 @@ def extract_tables_from_suppl_zip(
                 continue
             member_name = Path(info.filename).name
             suffix = Path(member_name).suffix.lower()
-            if suffix not in _TABULAR_SUPPL_SUFFIXES:
+            is_image = max_images > 0 and suffix in _IMAGE_SUPPL_SUFFIXES
+            if suffix not in _TABULAR_SUPPL_SUFFIXES and not is_image:
+                continue
+            if is_image and len(images) >= max_images:
                 continue
             if total_bytes + info.file_size > max_total_bytes:
                 break
@@ -437,11 +444,51 @@ def extract_tables_from_suppl_zip(
             if target.exists():
                 target = extract_dir / f"{extracted:03d}_{member_name}"
             write_atomic(target, data)
+            if is_image:
+                try:
+                    images.append(
+                        build_paper_image(
+                            image_id=member_name,
+                            source_file=member_name,
+                            source_sha256=sha256_bytes(data),
+                            data=data,
+                        )
+                    )
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                continue
+            if suffix == ".pdf":
+                try:
+                    pages = extract_pdf_pages(target)
+                    tables.extend(load_pdf_tables(target, pages=pages))
+                except (OSError, ValueError, ET.ParseError):
+                    continue
+                pdf_texts.append((member_name, pages))
+                continue
             try:
                 tables.extend(load_tables_from_path(target))
-            except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError):
+            except _SUPPL_PARSE_ERRORS:
                 continue
-    return tuple(tables)
+    return tuple(tables), pdf_texts, tuple(images)
+
+
+def extract_tables_from_suppl_zip(
+    zip_bytes: bytes,
+    extract_dir: Path,
+    *,
+    max_member_bytes: int = 50 * 1024 * 1024,
+    max_members: int = 200,
+    max_total_bytes: int = 200 * 1024 * 1024,
+) -> tuple[PaperTable, ...]:
+    """Safely extract tabular and PDF supplementary files from a ZIP."""
+    tables, _pdf_texts, _images = extract_suppl_zip_bundle(
+        zip_bytes,
+        extract_dir,
+        max_member_bytes=max_member_bytes,
+        max_members=max_members,
+        max_total_bytes=max_total_bytes,
+    )
+    return tables
 
 
 def direct_suppl_url(doi: str, href: str) -> str | None:
@@ -479,22 +526,39 @@ def direct_suppl_url(doi: str, href: str) -> str | None:
     return None
 
 
-def fetch_direct_suppl_tables(
+def fetch_direct_suppl_bundle(
     cache: ContentCache,
     doi: str,
     hrefs: tuple[str, ...],
     extract_dir: Path,
     *,
+    want_tables: bool = True,
+    want_images: bool = False,
+    max_images: int = 8,
     max_file_bytes: int = 50 * 1024 * 1024,
-) -> tuple[tuple[PaperTable, ...], list[str], list[str]]:
-    """Fetch publisher-hosted supplementary tables directly from JATS hrefs."""
+) -> tuple[
+    tuple[PaperTable, ...],
+    list[tuple[str, list[str]]],
+    tuple[PaperImage, ...],
+    list[str],
+    list[str],
+]:
+    """Fetch publisher-hosted supplementary tables, PDFs, images, and ZIPs from JATS hrefs."""
     extract_dir.mkdir(parents=True, exist_ok=True)
     tables: list[PaperTable] = []
+    pdf_texts: list[tuple[str, list[str]]] = []
+    images: list[PaperImage] = []
     urls: list[str] = []
     warnings: list[str] = []
+    used_names: set[str] = set()
     for idx, href in enumerate(hrefs, start=1):
+        if want_images and len(images) >= max_images and not want_tables:
+            break
         href_suffix = Path(href.strip()).suffix.lower()
-        if href_suffix not in _TABULAR_SUPPL_SUFFIXES and href_suffix != ".zip":
+        is_zip = href_suffix == ".zip"
+        is_table = want_tables and href_suffix in _TABULAR_SUPPL_SUFFIXES
+        is_image = want_images and href_suffix in _IMAGE_SUPPL_SUFFIXES
+        if not (is_zip or is_table or is_image):
             continue
         url = direct_suppl_url(doi, href)
         if not url:
@@ -510,26 +574,77 @@ def fetch_direct_suppl_tables(
             warnings.append(f"Direct supplement skipped for {href}: exceeded size limit")
             continue
         filename = Path(href).name
-        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or f"supp_{idx}{Path(href).suffix}"
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or f"supp_{idx}{href_suffix}"
+        if safe_name in used_names:
+            safe_name = f"{idx:02d}_{safe_name}"
+        used_names.add(safe_name)
         urls.append(url)
-        if Path(safe_name).suffix.lower() == ".zip":
+        if is_zip:
             try:
-                tables.extend(
-                    extract_tables_from_suppl_zip(
-                        resp.body,
-                        extract_dir / f"{safe_name}_unzipped",
-                    )
+                z_tables, z_pdf_texts, z_images = extract_suppl_zip_bundle(
+                    resp.body,
+                    extract_dir / f"{safe_name}_unzipped",
+                    max_images=max_images if want_images else 0,
                 )
-            except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError) as exc:
+            except _SUPPL_PARSE_ERRORS as exc:
                 warnings.append(f"Direct supplement ZIP parse skipped for {href}: {exc}")
+                continue
+            if want_tables:
+                tables.extend(z_tables)
+                pdf_texts.extend(z_pdf_texts)
+            if want_images:
+                images.extend(z_images)
             continue
         target = extract_dir / safe_name
         write_atomic(target, resp.body)
+        if is_image:
+            try:
+                images.append(
+                    build_paper_image(
+                        image_id=safe_name,
+                        source_file=safe_name,
+                        source_sha256=resp.sha256,
+                        data=resp.body,
+                    )
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                warnings.append(f"Direct image parse skipped for {href}: {exc}")
+            continue
+        if href_suffix == ".pdf":
+            try:
+                pages = extract_pdf_pages(target)
+                tables.extend(load_pdf_tables(target, pages=pages))
+            except (OSError, ValueError, ET.ParseError) as exc:
+                warnings.append(f"Direct PDF parse skipped for {href}: {exc}")
+                continue
+            pdf_texts.append((safe_name, pages))
+            continue
         try:
             tables.extend(load_tables_from_path(target))
-        except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError) as exc:
+        except _SUPPL_PARSE_ERRORS as exc:
             warnings.append(f"Direct supplement parse skipped for {href}: {exc}")
-    return tuple(tables), urls, warnings
+    return tuple(tables), pdf_texts, tuple(images), urls, warnings
+
+
+def fetch_direct_suppl_tables(
+    cache: ContentCache,
+    doi: str,
+    hrefs: tuple[str, ...],
+    extract_dir: Path,
+    *,
+    max_file_bytes: int = 50 * 1024 * 1024,
+) -> tuple[tuple[PaperTable, ...], list[str], list[str]]:
+    """Fetch publisher-hosted supplementary tables (including PDF/ZIP tables) from JATS hrefs."""
+    tables, _pdf_texts, _images, urls, warnings = fetch_direct_suppl_bundle(
+        cache,
+        doi,
+        hrefs,
+        extract_dir,
+        want_tables=True,
+        want_images=False,
+        max_file_bytes=max_file_bytes,
+    )
+    return tables, urls, warnings
 
 
 def fetch_direct_suppl_images(
@@ -541,48 +656,15 @@ def fetch_direct_suppl_images(
     max_images: int = 8,
     max_file_bytes: int = 20 * 1024 * 1024,
 ) -> tuple[tuple[PaperImage, ...], list[str], list[str]]:
-    """Fetch publisher-hosted supplementary images directly from JATS hrefs and fingerprint them."""
-    extract_dir.mkdir(parents=True, exist_ok=True)
-    images: list[PaperImage] = []
-    urls: list[str] = []
-    warnings: list[str] = []
-    used_names: set[str] = set()
-    for idx, href in enumerate(hrefs, start=1):
-        if len(images) >= max_images:
-            break
-        href_suffix = Path(href.strip()).suffix.lower()
-        if href_suffix not in _IMAGE_SUPPL_SUFFIXES:
-            continue
-        url = direct_suppl_url(doi, href)
-        if not url:
-            continue
-        try:
-            resp = cache.fetch(url)
-        except (urllib.error.URLError, TimeoutError, FileNotFoundError, ValueError, OSError) as exc:
-            if isinstance(exc, urllib.error.HTTPError):
-                exc.close()
-            warnings.append(f"Direct image skipped for {href}: {exc}")
-            continue
-        if len(resp.body) > max_file_bytes:
-            warnings.append(f"Direct image skipped for {href}: exceeded size limit")
-            continue
-        filename = Path(href).name
-        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or f"image_{idx}{href_suffix}"
-        if safe_name in used_names:
-            safe_name = f"{idx:02d}_{safe_name}"
-        used_names.add(safe_name)
-        target = extract_dir / safe_name
-        write_atomic(target, resp.body)
-        try:
-            image = build_paper_image(
-                image_id=safe_name,
-                source_file=safe_name,
-                source_sha256=resp.sha256,
-                data=resp.body,
-            )
-        except (OSError, ValueError, RuntimeError) as exc:
-            warnings.append(f"Direct image parse skipped for {href}: {exc}")
-            continue
-        images.append(image)
-        urls.append(url)
-    return tuple(images), urls, warnings
+    """Fetch publisher-hosted supplementary images (including images inside ZIPs) from JATS hrefs."""
+    _tables, _pdf_texts, images, urls, warnings = fetch_direct_suppl_bundle(
+        cache,
+        doi,
+        hrefs,
+        extract_dir,
+        want_tables=False,
+        want_images=True,
+        max_images=max_images,
+        max_file_bytes=max_file_bytes,
+    )
+    return images, urls, warnings
