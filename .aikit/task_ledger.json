@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797541568.54978,
-    "completed_head": "8375ada4d13c6216d3377ec30674e9b98d0d3064",
-    "completed_tree": "bf77326a2398c5f97d514fc5ebe93a1e8d24e0a7",
+    "completed_at": 1797577095.55403,
+    "completed_head": "0fff242c8b7bf8c6754b725413860cff2a9a85b1",
+    "completed_tree": "18d533c470c9a42a6027ba3794ae1c15c7f720e2",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797548689.61278,
+    "lease_until": 1797584274.76257,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T05-litmus-v5-precision",
-    "updated_at": 1797541489.61278,
+    "task_id": "T06-litmus-v6-sensitivity",
+    "updated_at": 1797577074.76257,
     "workspaces": [
       {
         "name": "litmus",
@@ -314,6 +314,65 @@
       "task_id": "T05-litmus-v5-precision",
       "timestamp": 1797541568.54978,
       "timestamp_str": "2026-12-18 00:06:08"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Restore sensitivity lost in T05: split multi-block XLSX sheets into panel blocks, add chunked PRNG scanning/full seed bank, PLOS multi-journal + DOCX supplement support, and limit-independent discovery cache; [2/2] Verify on cached 25 Nature Communications + 50-paper live sweep, update KB/ADR, pass 6/6 aikit gates, deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Panels inside messy spreadsheet sheets become auditable again without verified false positives; longer series and seeds beyond 100 are covered; more PLOS journals and DOCX supplements parse with stdlib; offline replay works at any limit",
+        "mitigation": "Panel/repeated-header splitting keeps cross-panel duplicates at NEEDS_HUMAN_REVIEW, regular-grid and constant columns are skipped, offline fixtures lock each guard, and cached NatComm/live replays confirm zero verified false positives",
+        "risks": "contract: PaperTable block ids/headers and PRNG proof gains column_offset; dependency: only stdlib XML/zip + existing numpy/openpyxl; concurrency: cached numpy streams are read-only; state: cache and packs stay atomic",
+        "why": "T05 precision guards silenced real multi-block supplementary sheets and capped PRNG scanning at seed 100 and 512 values, and offline replays broke when --limit changed"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "afbac0191411d9f050b7cb08660d8790a09c3e59f77b23d28383135b0cb12dd9",
+      "status": "in_progress",
+      "task_id": "T06-litmus-v6-sensitivity",
+      "timestamp": 1797576931.54811,
+      "timestamp_str": "2026-12-18 09:55:31",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] Panel/block split for multi-block XLSX (merged-cell banners + repeated headers), constant/grid guards, chunked cached PRNG (1536 values, column_offset, --full-seeds), PLOS multi-journal + DOCX supplements, fixed 200-paper discovery window; 6/6 AIKit gates passed, 69/69 tests green (6.8s); NatComm 25 cached papers 0 verified false positives; 50-paper live sweep 1 verified GRIM pack",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T06-litmus-v6-sensitivity",
+      "timestamp": 1797577074.76257,
+      "timestamp_str": "2026-12-18 09:57:54",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T06-litmus-v6-sensitivity' completed successfully.",
+      "head": "0fff242c8b7bf8c6754b725413860cff2a9a85b1",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T06-litmus-v6-sensitivity",
+      "timestamp": 1797577095.55403,
+      "timestamp_str": "2026-12-18 09:58:15"
     }
   ],
   "version": 1
