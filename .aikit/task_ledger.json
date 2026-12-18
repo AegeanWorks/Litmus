@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797595573.17648,
-    "completed_head": "072970683f5d3a923cbe17882eb9601635f2f0b3",
-    "completed_tree": "75718bc135b813c67cd73e5cfcbe7011a083fe66",
+    "completed_at": 1797622329.84131,
+    "completed_head": "9c9da1b4e6f3fbcf84b5c3dffd6c872f5d425c6e",
+    "completed_tree": "fdc5120771d72cf72442bcd5b7ab19fd84a88923",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797602711.64012,
+    "lease_until": 1797629479.99378,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T09-litmus-v9-scale",
-    "updated_at": 1797595511.64012,
+    "task_id": "T10-litmus-v10-supplements",
+    "updated_at": 1797622279.99378,
     "workspaces": [
       {
         "name": "litmus",
@@ -20,65 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "checklists": "passed",
-      "description": "[2/2] Added NCBI PMC E-utilities and OpenAlex OA discovery with auto fallback; 6/6 AIKit gates passed (30/30 tests in 6.0s)",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T03-litmus-multi-source",
-      "timestamp": 1797435193.00275,
-      "timestamp_str": "2026-12-16 18:33:13",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T03-litmus-multi-source' completed successfully.",
-      "head": "896930a194a236573947c67d1211e2f26cae1984",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T03-litmus-multi-source",
-      "timestamp": 1797435211.51301,
-      "timestamp_str": "2026-12-16 18:33:31"
-    },
-    {
-      "agent": "antigravity:a7dc0ac2",
-      "description": "[1/2] Add metascience/retraction-study guard to citations.py and JATS table-cell mean±SD (n) GRIM/GRIMMER extraction to jats.py/sweep.py via free-model delegates (nvidia/z-ai/glm-5.3-flash); [2/2] Verify tests, pass aikit check litmus, deliver T04, and run targeted live sweep",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Higher precision (zero meta-study false positives) and higher recall on real JATS statistical tables",
-        "mitigation": "Keep evaluate_citation kwargs optional with defaults, assign disjoint files per delegate, and verify with full unit suite and aikit check litmus",
-        "risks": "contract: optional kwargs added to evaluate_citation; dependency: none; concurrency: disjoint file ownership between two free-model delegates; state: none",
-        "why": "Prevent false-positive retracted-citation flags on research-integrity papers and extract GRIM/GRIMMER triples directly from JATS tables where most clinical/experimental means live"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "5424898a25c88301cab942bdd1a0de2469e262e385b6f9d2a7b1045d4bb78e6c",
-      "status": "in_progress",
-      "task_id": "T04-litmus-v4-precision",
-      "timestamp": 1797437032.30761,
-      "timestamp_str": "2026-12-16 19:03:52",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "antigravity:a7dc0ac2",
       "checklists": "passed",
@@ -408,6 +349,65 @@
       "task_id": "T09-litmus-v9-scale",
       "timestamp": 1797595573.17648,
       "timestamp_str": "2026-12-18 15:06:13"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/3] Add PDF supplement text/table parsing (pypdf) and claim extraction from PDF pages; [2/3] Extract images from supplementary ZIPs (EPMC + direct), wire PDFs/ZIP images through sweep, and surface cross-sheet workbook duplicates at review tier with cross-table dedupe; [3/3] Update README/ADR, pass 109-test suite + 6/6 AIKit gates, verify live 12-paper PDF/image sweep, deliver",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "PDF supplements and ZIP images become auditable, PDF numeric runs feed PRNG/duplicate scans, PDF prose feeds GRIM/statcheck, cross-sheet reuse is visible without noise, and the test suite is deterministic under load",
+        "mitigation": "New v10 offline fixture tests for PDF pages/numeric tables/claims/PRNG/GRIM/statcheck, ZIP images, EPMC ZIP images, cross-sheet dedupe; 109 tests pass; live 12-paper sweep ran with zero crashes and zero verified false positives",
+        "risks": "contract: new pypdf dependency, PaperTable/PDF table ids and PDF claim locations, cross-sheet review findings; dependency: pypdf>=5.0 declared; concurrency: unchanged worker model, deterministic overlap test events; state: existing atomic cache/pack writes reused",
+        "why": "ADR-006 remaining work listed PDF text/table supplements, images embedded in supplementary ZIPs, and cross-sheet workbook duplicate alerts; a live 12-paper sweep also exposed a sleep-based concurrency test flake"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "240acf30a91343d71fc5bcd3021d0b447cf4b554097abbedb441d1a0618e9e1d",
+      "status": "in_progress",
+      "task_id": "T10-litmus-v10-supplements",
+      "timestamp": 1797622172.61243,
+      "timestamp_str": "2026-12-18 22:29:32",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[3/3] v10 supplements delivered: pypdf PDF page/numeric-table extraction and PDF claim scanning, ZIP-embedded images for EPMC/direct supplements, cross-sheet workbook duplicate alerts with cross-table dedupe, deterministic concurrency tests; 6/6 AIKit gates passed (test gate 18.5s), 109/109 tests; live 12-paper PLOS/SciRep sweep with --check-images completed in 62.6s with 12 audited, 0 verified false positives, PDF tables and direct TIFF image processed",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T10-litmus-v10-supplements",
+      "timestamp": 1797622279.99378,
+      "timestamp_str": "2026-12-18 22:31:19",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T10-litmus-v10-supplements' completed successfully.",
+      "head": "9c9da1b4e6f3fbcf84b5c3dffd6c872f5d425c6e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T10-litmus-v10-supplements",
+      "timestamp": 1797622329.84131,
+      "timestamp_str": "2026-12-18 22:32:09"
     }
   ],
   "version": 1
