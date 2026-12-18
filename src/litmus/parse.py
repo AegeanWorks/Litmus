@@ -657,6 +657,7 @@ _PDF_FIELD_SPLIT_RE = re.compile(r"\s{2,}|\t+")
 _PDF_MIN_TABLE_ROWS = 10
 _PDF_MAX_TABLE_ROWS = 500
 _PDF_HEADER_LOOKBACK = 3
+_PDF_GROUP_LOOKBACK = 2
 
 
 _PDF_LOG_LOCK = threading.Lock()
@@ -724,22 +725,115 @@ def _pdf_numeric_mask(fields: list[str]) -> tuple[bool, ...]:
     return tuple(_is_pdf_numeric_field(cell) for cell in fields)
 
 
+def _pdf_fields_with_positions(line: str) -> list[tuple[str, int]]:
+    """Split a PDF line like `_split_pdf_fields`, keeping each field's start column."""
+    fields: list[tuple[str, int]] = []
+    prev = 0
+    for match in _PDF_FIELD_SPLIT_RE.finditer(line):
+        segment = line[prev : match.start()]
+        stripped = segment.strip()
+        if stripped:
+            lead = len(segment) - len(segment.lstrip())
+            fields.append((stripped, prev + lead))
+        prev = match.end()
+    segment = line[prev:]
+    stripped = segment.strip()
+    if stripped:
+        lead = len(segment) - len(segment.lstrip())
+        fields.append((stripped, prev + lead))
+    if len(fields) >= 2:
+        return fields
+    return [(match.group(0), match.start()) for match in re.finditer(r"\S+", line)]
+
+
+def _pdf_group_header_rows(lines: list[str], sub_index: int, width: int) -> list[list[tuple[str, int]]]:
+    """Return upper header rows (fewer fields than data) positioned above the sub-header row."""
+    rows: list[list[tuple[str, int]]] = []
+    for back in range(sub_index - 1, max(-1, sub_index - 1 - _PDF_GROUP_LOOKBACK), -1):
+        cells = _pdf_fields_with_positions(lines[back])
+        if len(cells) < 2 or len(cells) >= width:
+            continue
+        if any(_is_pdf_numeric_field(text) for text, _ in cells):
+            continue
+        if len({pos for _, pos in cells}) != len(cells):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def _pdf_stitch_group_headers(
+    sub_cells: list[tuple[str, int]],
+    group_rows: list[list[tuple[str, int]]],
+) -> list[str]:
+    """Prefix sub-header names with spanning upper group labels mapped by column position."""
+    headers = [text for text, _ in sub_cells]
+    col_positions = [pos for _, pos in sub_cells]
+    if not col_positions:
+        return headers
+    for cells in reversed(group_rows):
+        anchors: list[tuple[int, str]] = []
+        for group_text, group_pos in sorted(cells, key=lambda item: item[1]):
+            best_idx = 0
+            best_dist = abs(col_positions[0] - group_pos)
+            for idx in range(1, len(col_positions)):
+                dist = abs(col_positions[idx] - group_pos)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_idx = idx
+            anchors.append((best_idx, group_text))
+        anchors.sort(key=lambda item: item[0])
+        indices = [idx for idx, _ in anchors]
+        if len(set(indices)) != len(indices):
+            continue
+        assigned = [""] * len(sub_cells)
+        assigned_any = False
+        for anchor_pos, (start_idx, label) in enumerate(anchors):
+            end_idx = anchors[anchor_pos + 1][0] if anchor_pos + 1 < len(anchors) else len(sub_cells)
+            for idx in range(start_idx, end_idx):
+                assigned[idx] = label
+                assigned_any = True
+        if not assigned_any:
+            continue
+        merged: list[str] = []
+        for label, name in zip(assigned, headers):
+            if label and label.lower() != name.strip().lower() and not name.lower().startswith(
+                label.lower() + " / "
+            ):
+                merged.append(f"{label} / {name}")
+            else:
+                merged.append(name)
+        headers = merged
+    return headers
+
+
 def _pdf_header_for_run(lines: list[str], start: int, width: int, table_index: int) -> tuple[str, ...]:
+    sub_index: int | None = None
     for back in range(start - 1, max(-1, start - 1 - _PDF_HEADER_LOOKBACK), -1):
         fields = _split_pdf_fields(lines[back])
         if len(fields) != width:
             continue
         if all(_is_pdf_numeric_field(cell) for cell in fields):
             continue
-        headers: list[str] = []
-        seen: dict[str, int] = {}
-        for idx, cell in enumerate(fields, start=1):
-            name = cell.strip() or f"col_{idx}"
-            count = seen.get(name, 0) + 1
-            seen[name] = count
-            headers.append(name if count == 1 else f"{name}_{count}")
-        return tuple(headers)
-    return tuple(f"col_{idx}" for idx in range(1, width + 1))
+        sub_index = back
+        break
+    if sub_index is None:
+        return tuple(f"col_{idx}" for idx in range(1, width + 1))
+
+    sub_fields = _split_pdf_fields(lines[sub_index])
+    sub_cells = _pdf_fields_with_positions(lines[sub_index])
+    if len(sub_cells) != width:
+        sub_cells = [(text, idx) for idx, text in enumerate(sub_fields)]
+    headers = _pdf_stitch_group_headers(
+        sub_cells, _pdf_group_header_rows(lines, sub_index, width)
+    )
+    deduped: list[str] = []
+    seen: dict[str, int] = {}
+    for idx, raw_name in enumerate(headers, start=1):
+        name = raw_name.strip() or f"col_{idx}"
+        count = seen.get(name, 0) + 1
+        seen[name] = count
+        deduped.append(name if count == 1 else f"{name}_{count}")
+    return tuple(deduped)
 
 
 def _pdf_tables_from_page_lines(
@@ -751,7 +845,7 @@ def _pdf_tables_from_page_lines(
     caption: str,
     surrounding_text: str,
 ) -> list[PaperTable]:
-    lines = [line.strip() for line in page_text.splitlines() if line.strip()]
+    lines = [line for line in page_text.splitlines() if line.strip()]
     tables: list[PaperTable] = []
     pos = 0
     table_idx = 0
@@ -779,7 +873,7 @@ def _pdf_tables_from_page_lines(
         table_caption = f"PDF {path.name} page {page_num}"
         if pos > 0:
             context_parts: list[str] = []
-            for context_line in lines[max(0, pos - 2) : pos]:
+            for context_line in lines[max(0, pos - 3) : pos]:
                 cleaned = " ".join(context_line.split())[:160]
                 if cleaned and cleaned not in context_parts:
                     context_parts.append(cleaned)

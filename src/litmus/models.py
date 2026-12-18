@@ -74,6 +74,9 @@ class PaperImage:
     block_size: int = 32
     identical_block_pairs: tuple[tuple[int, int, int, int], ...] = ()
     block_fingerprints: tuple[tuple[str, int, int], ...] = ()
+    gray_grid: bytes = b""
+    grid_width: int = 0
+    grid_height: int = 0
 
 
 @dataclass(frozen=True)

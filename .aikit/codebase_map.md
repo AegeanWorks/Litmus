@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `40`
-- **Total Classes**: `50`
-- **Total Top-Level Functions**: `204`
-- **Total Class Methods**: `133`
-- **Total Source Lines**: `12325`
+- **Total Python Modules**: `41`
+- **Total Classes**: `52`
+- **Total Top-Level Functions**: `222`
+- **Total Class Methods**: `137`
+- **Total Source Lines**: `13032`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`40` module(s))
+- **Indexed**: python (`41` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -132,7 +132,7 @@
 ### [`src/litmus/detectors/images.py`](src/litmus/detectors/images.py)
 > *Conservative duplicate-image and duplicated-block forensics using Pillow.*
 
-**Size**: `303` lines
+**Size**: `644` lines
 
 **Functions:**
 - `def _decode_image(data)`
@@ -140,6 +140,16 @@
 - `def _dhash_distance(a_hex, b_hex)`
 - `def _scan_block_fingerprints(gray)` - *Scan overlapping 32x32 grayscale blocks on a 16px stride and hash distinctive ones.*
 - `def _duplicate_block_pairs(fingerprints)` - *Find identical block pairs at non-overlapping positions within one image.*
+- `def _build_clone_grid(gray)` - *Downsample grayscale to a bounded grid used for shift-tolerant clone correlation.*
+- `def _grid_array(image)`
+- `def _ncc_map(image, template)` - *Return normalized cross-correlation of a template over every valid position.*
+- `def _select_clone_tiles(grid, limit)` - *Pick high-variance tiles spread across spatial cells plus the strongest global tiles.*
+- `def _match_clone_tile(search_grid, template, *, source)` - *Find best template match; optionally exclude positions overlapping the source tile.*
+- `def _grid_patch_sha(grid, x, y)`
+- `def _validate_clone_candidate(ncc, mae, margin)`
+- `def _within_shifted_clone(image, grid)`
+- `def _grids_scale_compatible(a, b, grid_a, grid_b)`
+- `def _cross_shifted_clone(a, b, grid_a, grid_b)`
 - `def _cross_block_pairs(a, b)` - *Find identical block fingerprints shared between two different images.*
 - `def build_paper_image(*, image_id, source_file, source_sha256, data)` - *Decode image bytes into a deterministic fingerprint record.*
 - `def _pair_finding(a, b, *, code, tier, summary, proof, reported, location_suffix)`
@@ -187,7 +197,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `916` lines
+**Size**: `958` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -290,7 +300,7 @@
 ### [`src/litmus/models.py`](src/litmus/models.py)
 > *Core immutable domain models for Litmus forensic audits.*
 
-**Size**: `132` lines
+**Size**: `135` lines
 
 **Classes:**
 - `class ConfidenceTier` - *Strict confidence tiering for forensic findings.*
@@ -309,7 +319,7 @@
 ### [`src/litmus/parse.py`](src/litmus/parse.py)
 > *Exact-decimal numeric parsing and CSV/TSV/XLSX/XLS/DOCX/PDF table loaders.*
 
-**Size**: `891` lines
+**Size**: `985` lines
 
 **Functions:**
 - `def normalize_p_value(raw)` - *Normalize plain or scientific-notation p-values (e.g. '5.8 × 10⁻⁴') to a decimal string.*
@@ -336,6 +346,9 @@
 - `def _split_pdf_fields(line)`
 - `def _is_pdf_numeric_field(cell)`
 - `def _pdf_numeric_mask(fields)`
+- `def _pdf_fields_with_positions(line)` - *Split a PDF line like `_split_pdf_fields`, keeping each field's start column.*
+- `def _pdf_group_header_rows(lines, sub_index, width)` - *Return upper header rows (fewer fields than data) positioned above the sub-header row.*
+- `def _pdf_stitch_group_headers(sub_cells, group_rows)` - *Prefix sub-header names with spanning upper group labels mapped by column position.*
 - `def _pdf_header_for_run(lines, start, width, table_index)`
 - `def _pdf_tables_from_page_lines(*, path, file_hash, page_num, page_text, caption, surrounding_text)`
 - `def load_pdf_tables(path, *, pages, layout_pages, caption, surrounding_text)` - *Reconstruct numeric table runs from PDF pages, preferring coordinate-spaced layout text.*
@@ -695,6 +708,28 @@
 - `def _make_positioned_pdf(rows)` - *Build a PDF where each cell is placed by an absolute text matrix (Tm).*
 - `def _positioned_table_pdf()`
 - `def _png_bytes(arr)`
+- `def _paper()`
+
+---
+
+### [`tests/test_v12_headers_and_shifted.py`](tests/test_v12_headers_and_shifted.py)
+> *Offline tests for v12: grouped PDF headers and offset-shifted image clone detection.*
+
+**Size**: `227` lines
+
+**Classes:**
+- `class TestPdfGroupedHeaders`
+  - Method `.test_multi_row_group_headers_are_stitched()`
+- `class TestShiftedCloneDetection`
+  - Method `.test_within_image_offset_clone_outside_stride_and_pack_verifies()`
+  - Method `.test_cross_image_offset_clone_detected_and_pack_verifies()`
+  - Method `.test_unrelated_texture_images_do_not_trigger_shifted_clones()`
+
+**Functions:**
+- `def _make_positioned_pdf(rows)`
+- `def _grouped_table_pdf()`
+- `def _png_bytes(arr)`
+- `def _make_texture(height, width, seed)`
 - `def _paper()`
 
 ---
