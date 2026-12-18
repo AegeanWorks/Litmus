@@ -27,7 +27,8 @@ _DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNO
 _PMCID_RE = re.compile(r"(PMC\d+)", re.IGNORECASE)
 _PLOS_SUPPL_RE = re.compile(r"^(p[a-z]{3})\.(\d+)\.(s\d+)\.[A-Za-z0-9]+$", re.IGNORECASE)
 _SPRINGER_SUPPL_RE = re.compile(r"_MOESM\d+_ESM\.[A-Za-z0-9]+$", re.IGNORECASE)
-_SUPPORTED_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".docx"})
+_TABULAR_SUPPL_SUFFIXES = frozenset({".csv", ".tsv", ".xlsx", ".docx"})
+_DIRECT_SUPPL_SUFFIXES = _TABULAR_SUPPL_SUFFIXES | {".zip"}
 _PLOS_JOURNAL_SLUGS = {
     "pone": "plosone",
     "pbio": "plosbiology",
@@ -330,20 +331,31 @@ def extract_tables_from_suppl_zip(
     extract_dir: Path,
     *,
     max_member_bytes: int = 50 * 1024 * 1024,
+    max_members: int = 200,
+    max_total_bytes: int = 200 * 1024 * 1024,
 ) -> tuple[PaperTable, ...]:
-    """Safely extract tabular supplementary files (.csv, .tsv, .xlsx) from a ZIP archive."""
+    """Safely extract tabular supplementary files (.csv, .tsv, .xlsx, .docx) from a ZIP."""
     extract_dir.mkdir(parents=True, exist_ok=True)
     tables: list[PaperTable] = []
+    extracted = 0
+    total_bytes = 0
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
         for info in archive.infolist():
-            if info.is_dir() or info.file_size > max_member_bytes:
+            if extracted >= max_members or info.is_dir() or info.file_size > max_member_bytes:
                 continue
             member_name = Path(info.filename).name
             suffix = Path(member_name).suffix.lower()
-            if suffix not in _SUPPORTED_SUPPL_SUFFIXES:
+            if suffix not in _TABULAR_SUPPL_SUFFIXES:
                 continue
+            if total_bytes + info.file_size > max_total_bytes:
+                break
+            data = archive.read(info.filename)
+            total_bytes += len(data)
+            extracted += 1
             target = extract_dir / member_name
-            write_atomic(target, archive.read(info.filename))
+            if target.exists():
+                target = extract_dir / f"{extracted:03d}_{member_name}"
+            write_atomic(target, data)
             try:
                 tables.extend(load_tables_from_path(target))
             except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError):
@@ -358,7 +370,7 @@ def direct_suppl_url(doi: str, href: str) -> str | None:
         return None
     filename = Path(clean_href).name
     suffix = Path(filename).suffix.lower()
-    if suffix not in _SUPPORTED_SUPPL_SUFFIXES:
+    if suffix not in _DIRECT_SUPPL_SUFFIXES:
         return None
 
     plos_match = _PLOS_SUPPL_RE.match(filename)
@@ -415,9 +427,20 @@ def fetch_direct_suppl_tables(
             continue
         filename = Path(href).name
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or f"supp_{idx}{Path(href).suffix}"
+        urls.append(url)
+        if Path(safe_name).suffix.lower() == ".zip":
+            try:
+                tables.extend(
+                    extract_tables_from_suppl_zip(
+                        resp.body,
+                        extract_dir / f"{safe_name}_unzipped",
+                    )
+                )
+            except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError) as exc:
+                warnings.append(f"Direct supplement ZIP parse skipped for {href}: {exc}")
+            continue
         target = extract_dir / safe_name
         write_atomic(target, resp.body)
-        urls.append(url)
         try:
             tables.extend(load_tables_from_path(target))
         except (OSError, ValueError, zipfile.BadZipFile, EOFError, ET.ParseError) as exc:

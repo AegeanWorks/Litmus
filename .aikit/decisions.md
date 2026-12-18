@@ -16,12 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-3 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+4 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (1): 1
-- **other** (1): 2
+- **other** (2): 2, 4
 - **state** (1): 3
 
 <!-- adr-index:end -->
@@ -46,3 +46,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-002's precision guards skipped multi-block worksheets from duplicate/PRNG scanning entirely, treated all cross-sheet workbook copies as unscannable, capped PRNG scans at seed 100 and 512 values, supported only PLOS One + Springer xlsx/csv supplements, and made the NCBI/EPMC/OpenAlex search URL depend on `--limit` so offline replays missed cache when the limit changed.
 - **Decision**: Split multi-block `.xlsx` sheets into column/panel blocks using merged-cell banner propagation, banner-row boundary columns, and repeated-header boundaries; keep cross-panel duplicates at NEEDS_HUMAN_REVIEW while same-block duplicates remain eligible for VERIFIED_ANOMALY; skip constant, sequential-index, and constant-step regular-grid columns plus index/error/axis headers. Scan PRNG series in 512-value chunks (default 1536 values) against fixed 2048-element cached streams, allow 64-offset jitter per chunk, record `column_offset`, and add `--full-seeds` for the full seed bank. Extend direct supplement URLs to mapped PLOS journals (unique header names `pbio`, `pgen`, `pcbi`, `ppat`, `pmed`, `pntd`, `pdig`, `pwat`, `pclm`) and parse `.docx` tables with stdlib XML. Use a fixed 200-record discovery window and slice locally so `--offline` replays regardless of `--limit`.
 - **Consequences**: Re-auditing the cached 25 Nature Communications papers yields zero VERIFIED_ANOMALY false positives (only review-tier shared-panel candidates), while a previously-skipped PRNG column inside a multi-block sheet is now detected and verified via the offline `reproduce.py` path. The live 50-paper query still returns the single human-confirmed `10.1371/journal.pone.0352466` GRIM pack (with 6 review candidates), new v6 tests bring the suite to 69 tests, and offline sweeps no longer depend on the requested limit. Cost: panel-split sheets scan more columns, so long Nature Communications workbooks take up to ~40s each on CPU.
+
+### ADR-004: Fail-closed Evidence Pack verification for all detector families and provenance anchors
+- **Date**: 2026-12-18
+- **Status**: Accepted
+- **Context**: `reproduce.py` defaulted `verified = True` for any detector/code outside its explicit branches, so `DUPLICATE_BLOCK` packs were reported VERIFIED without checking any series data, and `STATCHECK_P_MISMATCH` packs were also rubber-stamped. `verify_evidence_pack` trusted `reproduce.sha256` alone without anchoring it to `verdict.json` or `data/input.json`, so the pack could be partially edited while still passing.
+- **Decision**: Make `reproduce.py` fail closed: unsupported detector/code pairs print `UNSUPPORTED:` and exit 1. Include full `values_a`/`values_b` strings and `total_pairs` in duplicate proofs so `reproduce.py` independently reconstructs patterns (`IDENT`/`OFFSET`/`AFFINE`), `k_cells`, and `log10_fp`; include `p_normalized`, `p_operator`, and `one_tailed_allowed` in statcheck proofs and recompute p-values in pure stdlib math (regularized incomplete beta/gamma, `erfc`) to verify mismatch, gap, and verified-tier conditions. Anchor `verify_evidence_pack` to `verdict.json`'s `bundle_id`, `provenance.data_sha256` (canonical `data/input.json`), `provenance.reproduce_sha256`, `reproduce.sha256`, and the embedded `DATA_SHA256` in `reproduce.py`. Add `--include-review` to `litmus sweep`, and add direct `.zip` supplement fetching with bounded member/byte extraction.
+- **Consequences**: Every pack family the sweep can emit now fails closed on unsupported or tampered claims; tampering with `verdict.json`, `data/input.json`, or `reproduce.py` fails verification. Duplicate finding IDs change because proofs now carry full series strings (packs are regenerated on demand). The 50-paper offline replay still reproduces the single verified GRIM pack (`bcec75bcdf26`) and the stronger verifier passes it; 8 new tests bring the suite to 77 tests.

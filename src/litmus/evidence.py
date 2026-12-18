@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import subprocess
 import sys
 import uuid
@@ -289,10 +290,254 @@ def _verify_prng(proof: dict, reported_values: list) -> bool:
     return True
 
 
+def _verify_duplicate(proof: dict) -> bool:
+    pattern = str(proof.get("pattern", ""))
+    a_raw = proof.get("values_a")
+    b_raw = proof.get("values_b")
+    if not isinstance(a_raw, list) or not isinstance(b_raw, list):
+        return False
+    if len(a_raw) != len(b_raw) or len(a_raw) < 8:
+        return False
+    n = len(a_raw)
+    if n != int(proof.get("n", -1)):
+        return False
+    a_strings = [str(x).strip() for x in a_raw]
+    b_strings = [str(x).strip() for x in b_raw]
+    try:
+        a_rows = [Decimal(x) for x in a_strings]
+        b_rows = [Decimal(x) for x in b_strings]
+    except Exception:
+        return False
+    trivial = {{Decimal("0"), Decimal("1"), Decimal("-1"), Decimal("100")}}
+    a_set = set(a_rows)
+    b_set = set(b_rows)
+    if len(a_set) < 3 or len(b_set) < 3 or a_set <= trivial or b_set <= trivial:
+        return False
+    max_d = max(
+        max(_decimal_places(x) for x in a_strings),
+        max(_decimal_places(x) for x in b_strings),
+    )
+    scale = 10**max_d
+    xa = [int((v * scale).to_integral_value()) for v in a_rows]
+    xb = [int((v * scale).to_integral_value()) for v in b_rows]
+    k_cells = max(max(xa) - min(xa) + 1, max(xb) - min(xb) + 1)
+    if k_cells < 10 or k_cells != int(proof.get("k_cells", -1)):
+        return False
+    total_pairs = int(proof.get("total_pairs", 0))
+    if total_pairs < 1:
+        return False
+    if pattern == "IDENT":
+        if xa != xb:
+            return False
+        factor = n
+    elif pattern == "OFFSET":
+        offset_scaled = xb[0] - xa[0]
+        if offset_scaled == 0 or any(xb[i] - xa[i] != offset_scaled for i in range(1, n)):
+            return False
+        if Decimal(str(proof.get("offset"))) != Decimal(offset_scaled) / Decimal(scale):
+            return False
+        factor = n - 1
+    elif pattern == "AFFINE":
+        if n < 12 or len(a_set) < 4:
+            return False
+        slope = float(proof["slope"])
+        intercept = float(proof["intercept_scaled"])
+        if abs(slope) <= 1e-9:
+            return False
+        if any(abs(slope * xa[i] + intercept - xb[i]) > 0.5 + 1e-6 for i in range(n)):
+            return False
+        factor = n - 2
+    else:
+        return False
+    log10_fp = math.log10(max(1, total_pairs)) - factor * math.log10(k_cells)
+    return abs(log10_fp - float(proof["log10_fp"])) <= 0.01
+
+
+def _betacf(a: float, b: float, x: float) -> float:
+    maxit = 300
+    eps = 3e-14
+    fpmin = 1e-300
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < fpmin:
+        d = fpmin
+    d = 1.0 / d
+    h = d
+    for m in range(1, maxit + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < fpmin:
+            d = fpmin
+        c = 1.0 + aa / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _betai(a: float, b: float, x: float) -> float:
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    bt = math.exp(
+        math.lgamma(a + b)
+        - math.lgamma(a)
+        - math.lgamma(b)
+        + a * math.log(x)
+        + b * math.log(1.0 - x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
+def _gammp_series(a: float, x: float) -> float:
+    ap = a
+    summ = 1.0 / a
+    delta = summ
+    for _ in range(1, 500):
+        ap += 1.0
+        delta *= x / ap
+        summ += delta
+        if abs(delta) < abs(summ) * 3e-14:
+            break
+    return summ * math.exp(-x + a * math.log(x) - math.lgamma(a))
+
+
+def _gammq_cf(a: float, x: float) -> float:
+    fpmin = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / fpmin
+    d = 1.0 / b
+    h = d
+    for i in range(1, 500):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        if abs(d) < fpmin:
+            d = fpmin
+        c = b + an / c
+        if abs(c) < fpmin:
+            c = fpmin
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 3e-14:
+            break
+    return math.exp(-x + a * math.log(x) - math.lgamma(a)) * h
+
+
+def _gammq(a: float, x: float) -> float:
+    if x <= 0.0:
+        return 1.0
+    if x < a + 1.0:
+        return 1.0 - _gammp_series(a, x)
+    return _gammq_cf(a, x)
+
+
+def _recompute_p_candidates(
+    st: str,
+    stat_val: float,
+    df1: float,
+    df2: float | None,
+    one_tailed: bool,
+) -> list[float]:
+    if st == "t":
+        p_two = _betai(df1 / 2.0, 0.5, df1 / (df1 + stat_val * stat_val))
+        return [p_two, p_two / 2.0] if one_tailed else [p_two]
+    if st == "f":
+        if df2 is None:
+            return []
+        return [_betai(df2 / 2.0, df1 / 2.0, df2 / (df2 + df1 * stat_val))]
+    if st == "chi2":
+        return [_gammq(df1 / 2.0, stat_val / 2.0)]
+    if st == "r":
+        if abs(stat_val) >= 1.0:
+            return []
+        t_val = stat_val * math.sqrt(df1 / (1.0 - stat_val * stat_val))
+        p_two = _betai(df1 / 2.0, 0.5, df1 / (df1 + t_val * t_val))
+        return [p_two, p_two / 2.0] if one_tailed else [p_two]
+    if st == "z":
+        p_two = math.erfc(abs(stat_val) / math.sqrt(2.0))
+        return [p_two, p_two / 2.0] if one_tailed else [p_two]
+    return []
+
+
+def _verify_statcheck_mismatch(proof: dict) -> bool:
+    st = str(proof.get("stat_type", "")).lower()
+    stat_str = str(proof.get("stat", "")).strip()
+    p_norm = str(proof.get("p_normalized") or proof.get("p_reported") or "").strip()
+    try:
+        stat_p = Decimal(stat_str)
+        p_dec = Decimal(p_norm)
+    except Exception:
+        return False
+    stat_val = float(stat_p)
+    p_val = float(p_dec)
+    df2 = float(proof["df2"]) if proof.get("df2") is not None else None
+    df1 = float(proof["df1"])
+    p_op = str(proof.get("p_operator") or "=")
+    one_tailed = bool(proof.get("one_tailed_allowed", False))
+    half_stat = 0.5 * (10.0 ** (-_decimal_places(stat_str)))
+    candidates: list[float] = []
+    for s_cand in (stat_val - half_stat, stat_val, stat_val + half_stat):
+        if st in ("f", "chi2") and s_cand < 0.0:
+            continue
+        if st == "r" and abs(s_cand) >= 1.0:
+            continue
+        candidates.extend(_recompute_p_candidates(st, s_cand, df1, df2, one_tailed))
+    if not candidates:
+        return False
+    if p_op == "<":
+        if any(p_c < p_val + 1e-12 for p_c in candidates):
+            return False
+    elif p_op == ">":
+        if any(p_c > p_val - 1e-12 for p_c in candidates):
+            return False
+    else:
+        half_p = 0.5 * (10.0 ** (-_decimal_places(p_norm)))
+        if any(abs(p_c - p_val) <= half_p + 1e-9 for p_c in candidates):
+            return False
+    p_best = min(candidates, key=lambda x: abs(x - p_val))
+    p_rep_clamped = max(1e-300, min(1.0, p_val))
+    p_best_clamped = max(1e-300, min(1.0, p_best))
+    gap = abs(math.log10(p_rep_clamped) - math.log10(p_best_clamped))
+    if gap <= 2.0:
+        return False
+    if p_val <= 0.001 and p_best < p_val:
+        return False
+    if abs(gap - float(proof["log10_gap"])) > 0.01:
+        return False
+    proof_p = proof.get("p_recomputed")
+    if proof_p is None:
+        return False
+    proof_p_val = float(proof_p)
+    return abs(p_best - proof_p_val) <= 1e-6 * max(1.0, abs(p_best))
+
+
 def _verify_statcheck_impossible(proof: dict) -> bool:
     st = str(proof.get("stat_type", "")).lower()
     stat_val = Decimal(str(proof["stat"]).strip().replace(",", ""))
-    p_val = Decimal(str(proof["p"]).strip().replace(",", ""))
+    p_raw_value = proof.get("p_normalized", proof.get("p"))
+    p_val = Decimal(str(p_raw_value).strip().replace(",", ""))
     if p_val < 0 or p_val > 1:
         return True
     if st in ("f", "chi2") and stat_val < 0:
@@ -331,7 +576,8 @@ def main() -> int:
         print(f"PROVENANCE FAILED: expected {{DATA_SHA256}} got {{actual_sha}}")
         return 2
     proof = DATA["proof"]
-    verified = True
+    verified = False
+    supported = True
     if DETECTOR == "GRIM" and CODE == "GRIM_IMPOSSIBLE":
         verified = _verify_grim(proof)
     elif DETECTOR == "GRIM_PCT" and CODE == "GRIM_PCT_IMPOSSIBLE":
@@ -342,8 +588,18 @@ def main() -> int:
         verified = _verify_prng(proof, DATA.get("reported_values", []))
     elif DETECTOR == "STATCHECK" and CODE == "IMPOSSIBLE_VALUE":
         verified = _verify_statcheck_impossible(proof)
-    elif DETECTOR == "CITATIONS" and CODE == "RETRACTED_CITED":
+    elif DETECTOR == "STATCHECK" and CODE == "STATCHECK_P_MISMATCH":
+        verified = _verify_statcheck_mismatch(proof)
+    elif DETECTOR == "DUPLICATE_BLOCK" and CODE in ("DUP_IDENTICAL", "DUP_OFFSET", "DUP_AFFINE"):
+        verified = _verify_duplicate(proof)
+    elif DETECTOR == "CITATIONS" and CODE in ("RETRACTED_CITED", "RETRACTED_CITED_IN_META_STUDY"):
         verified = _verify_citations_retracted(proof)
+    else:
+        supported = False
+    if not supported:
+        print(f"UNSUPPORTED: {{DETECTOR}}/{{CODE}} finding={{FINDING_ID[:12]}} doi={{DOI}}")
+        print(f"PROVENANCE OK: sha256={{actual_sha[:16]}}...")
+        return 1
     status = "VERIFIED" if verified else "MISMATCH"
     print(f"{{status}}: {{DETECTOR}}/{{CODE}} finding={{FINDING_ID[:12]}} doi={{DOI}}")
     print(f"PROVENANCE OK: sha256={{actual_sha[:16]}}...")
@@ -433,15 +689,69 @@ def write_evidence_pack(
 
 
 def verify_evidence_pack(pack_dir: Path, *, timeout: float = 30.0) -> tuple[bool, str]:
-    """Verify hashes and execute reproduce.py inside an Evidence Pack."""
+    """Verify pack provenance anchors and execute reproduce.py offline."""
     reproduce_path = pack_dir / "reproduce.py"
     sha_path = pack_dir / "reproduce.sha256"
-    if not reproduce_path.exists() or not sha_path.exists():
-        return False, "Missing reproduce.py or reproduce.sha256"
-    expected_sha = sha_path.read_text(encoding="utf-8").strip().split()[0]
-    actual_sha = sha256_bytes(reproduce_path.read_bytes())
-    if actual_sha != expected_sha:
-        return False, f"reproduce.py SHA-256 mismatch: expected {expected_sha}, got {actual_sha}"
+    verdict_path = pack_dir / "verdict.json"
+    data_path = pack_dir / "data" / "input.json"
+    missing = [
+        path.relative_to(pack_dir).as_posix()
+        for path in (reproduce_path, sha_path, verdict_path, data_path)
+        if not path.exists()
+    ]
+    if missing:
+        return False, f"Missing Evidence Pack file(s): {', '.join(missing)}"
+
+    try:
+        verdict = json.loads(verdict_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return False, f"Invalid verdict.json: {exc}"
+    if not isinstance(verdict, dict) or not isinstance(verdict.get("provenance"), dict):
+        return False, "verdict.json missing provenance block"
+    provenance = verdict["provenance"]
+    expected_data_sha = str(provenance.get("data_sha256", ""))
+    expected_repro_sha = str(provenance.get("reproduce_sha256", ""))
+    if len(expected_data_sha) != 64 or len(expected_repro_sha) != 64:
+        return False, "verdict.json provenance hashes are malformed"
+
+    reproduce_text = reproduce_path.read_text(encoding="utf-8")
+    actual_repro_sha = sha256_bytes(reproduce_path.read_bytes())
+    if actual_repro_sha != expected_repro_sha:
+        return (
+            False,
+            f"reproduce.py SHA-256 mismatch: expected {expected_repro_sha}, got {actual_repro_sha}",
+        )
+    sha_file_entry = sha_path.read_text(encoding="utf-8").strip().split()
+    if not sha_file_entry or sha_file_entry[0] != expected_repro_sha:
+        return False, "reproduce.sha256 does not match verdict.json provenance"
+
+    data_file_text = data_path.read_text(encoding="utf-8")
+    try:
+        data_payload = json.loads(data_file_text)
+    except json.JSONDecodeError as exc:
+        return False, f"Invalid data/input.json: {exc}"
+    canonical_data_sha = sha256_bytes(canonical_json_dumps(data_payload).encode("utf-8"))
+    if canonical_data_sha != expected_data_sha:
+        return (
+            False,
+            f"data/input.json SHA-256 mismatch: expected {expected_data_sha}, got {canonical_data_sha}",
+        )
+    embedded_match = re.search(
+        r"^DATA_SHA256 = '([0-9a-f]{64})'$",
+        reproduce_text,
+        re.MULTILINE,
+    )
+    if embedded_match is None or embedded_match.group(1) != expected_data_sha:
+        return False, "reproduce.py embedded DATA_SHA256 does not match verdict.json provenance"
+
+    bundle_id = verdict.get("bundle_id")
+    if not isinstance(bundle_id, str) or len(bundle_id) != 64:
+        return False, "verdict.json missing bundle_id"
+    verdict_body = dict(verdict)
+    verdict_body.pop("bundle_id", None)
+    recomputed_bundle = sha256_bytes(canonical_json_dumps(verdict_body).encode("utf-8"))
+    if recomputed_bundle != bundle_id:
+        return False, f"verdict.json bundle_id mismatch: expected {bundle_id}, got {recomputed_bundle}"
 
     proc = subprocess.run(
         [sys.executable, str(reproduce_path)],

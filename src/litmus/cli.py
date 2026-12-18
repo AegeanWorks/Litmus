@@ -155,6 +155,7 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             max_citations=args.max_citations,
             source=args.source,
             full_seeds=args.full_seeds,
+            include_review=args.include_review,
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
@@ -247,6 +248,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--full-seeds",
         action="store_true",
         help="Scan the full PRNG seed bank (0-1000, 1990-2026, magic seeds) instead of compact seeds",
+    )
+    p_sweep.add_argument(
+        "--include-review",
+        action="store_true",
+        help="Also write Evidence Packs for NEEDS_HUMAN_REVIEW findings (never auto-posted)",
     )
     p_sweep.set_defaults(func=_cmd_sweep)
 

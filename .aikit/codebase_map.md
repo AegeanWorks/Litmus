@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `32`
-- **Total Classes**: `28`
-- **Total Top-Level Functions**: `138`
-- **Total Class Methods**: `76`
-- **Total Source Lines**: `8015`
+- **Total Python Modules**: `33`
+- **Total Classes**: `32`
+- **Total Top-Level Functions**: `140`
+- **Total Class Methods**: `84`
+- **Total Source Lines**: `8641`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`32` module(s))
+- **Indexed**: python (`33` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -47,7 +47,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `265` lines
+**Size**: `271` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -95,7 +95,7 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `252` lines
+**Size**: `293` lines
 
 **Functions:**
 - `def _is_index_header(name)`
@@ -103,6 +103,7 @@
 - `def _is_constant(series)`
 - `def _is_regular_grid(series)` - *Return True for constant-step monotone sweep/axis values (energy, angle, time grids).*
 - `def _column_is_nontrivial(col)`
+- `def _duplicate_proof(*, pattern, n, k_cells, total_pairs, log10_fp, a_vals, b_vals, extra)`
 - `def _check_pair(col_a, col_b, *, loc_a, loc_b, total_pairs, force_review)`
 - `def detect_duplicate_blocks(tables)` - *Compare all numeric columns within and across tables for copy-paste blocks.*
 
@@ -153,7 +154,7 @@
 ### [`src/litmus/detectors/statcheck.py`](src/litmus/detectors/statcheck.py)
 > *Rounding-aware p-value / test-statistic recalculation (statcheck) detector.*
 
-**Size**: `158` lines
+**Size**: `171` lines
 
 **Functions:**
 - `def _recompute_p_values(stat_type, stat_val, df1, df2, one_tailed_allowed)`
@@ -164,20 +165,20 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `456` lines
+**Size**: `766` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
 - `def _render_reproduce_script(*, finding_id, doi, finding, data_payload, data_sha256)` - *Generate a standalone, stdlib-only offline verification script.*
 - `def write_evidence_pack(out_root, paper, finding)` - *Write a complete self-contained Evidence Pack for a single finding.*
-- `def verify_evidence_pack(pack_dir, *, timeout)` - *Verify hashes and execute reproduce.py inside an Evidence Pack.*
+- `def verify_evidence_pack(pack_dir, *, timeout)` - *Verify pack provenance anchors and execute reproduce.py offline.*
 
 ---
 
 ### [`src/litmus/ingest.py`](src/litmus/ingest.py)
 > *Zero-key open-access ingestion (Europe PMC, Crossref, OpenAlex) with SHA-256 disk cache.*
 
-**Size**: `425` lines
+**Size**: `448` lines
 
 **Classes:**
 - `class CachedResponse` - *Content-addressed HTTP response artifact.*
@@ -201,7 +202,7 @@
 - `def fetch_ncbi_pmc_xml(cache, pmcid)` - *Fetch full-text JATS XML from NCBI PMC efetch.*
 - `def _normalize_openalex_work(item)`
 - `def search_openalex_oa(cache, *, year, per_page, search_query)` - *Search OpenAlex open-access works and normalize into sweep record format.*
-- `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes)` - *Safely extract tabular supplementary files (.csv, .tsv, .xlsx) from a ZIP archive.*
+- `def extract_tables_from_suppl_zip(zip_bytes, extract_dir, *, max_member_bytes, max_members, max_total_bytes)` - *Safely extract tabular supplementary files (.csv, .tsv, .xlsx, .docx) from a ZIP.*
 - `def direct_suppl_url(doi, href)` - *Map a JATS supplementary-material href to a PLOS or Springer Nature direct URL.*
 - `def fetch_direct_suppl_tables(cache, doi, hrefs, extract_dir, *, max_file_bytes)` - *Fetch publisher-hosted supplementary tables directly from JATS hrefs.*
 
@@ -555,5 +556,29 @@
 **Functions:**
 - `def _parsed(values, decimals)`
 - `def _docx_cell(text)`
+
+---
+
+### [`tests/test_verifier_integrity.py`](tests/test_verifier_integrity.py)
+> *Offline tests for fail-closed evidence verification and direct ZIP supplements.*
+
+**Size**: `233` lines
+
+**Classes:**
+- `class TestDuplicatePackVerification`
+  - Method `.test_ident_offset_and_affine_packs_verify_offline()`
+  - Method `.test_tampered_duplicate_series_fails_mismatch()`
+- `class TestStatcheckPackVerification`
+  - Method `.test_statcheck_mismatch_packs_verify_offline()`
+  - Method `.test_tampered_statcheck_recompute_fails_mismatch()`
+- `class TestFailClosedAndPackAnchors`
+  - Method `.test_unsupported_detector_fails_closed()`
+  - Method `.test_verifier_rejects_tampered_pack_anchors()`
+- `class TestDirectZipAndCliReview`
+  - Method `.test_direct_plos_zip_supplement_extracts_tables()`
+  - Method `.test_cli_sweep_exposes_include_review_flag()`
+
+**Functions:**
+- `def _table(headers, rows)`
 
 ---

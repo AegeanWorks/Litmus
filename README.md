@@ -14,10 +14,10 @@ python -m unittest discover -s tests
 
 ### Quick CLI Usage
 ```bash
-# Audit a supplementary CSV/TSV/XLSX table and emit reproducible evidence packs + PNG card + X thread draft
+# Audit a supplementary CSV/TSV/XLSX/DOCX table and emit reproducible evidence packs + PNG card + X thread draft
 PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/example --title "Paper Title" --journal "Nature" --year 2026 --render-card
 
-# Independently verify an evidence pack offline
+# Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
 # Approve a drafted @AegeanWorks X thread after human review
@@ -34,12 +34,19 @@ PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --max-citatio
 (`journals.plos.org`, PLOS One plus Biology, Genetics, Computational Biology, Pathogens, Medicine,
 NTDs, Digital Health, Water and Climate) and Springer Nature (`static-content.springer.com`,
 including *Nature Communications* and *Scientific Reports*) when Europe PMC's supplementary ZIP
-endpoint is unavailable. Direct `.csv`, `.tsv`, `.xlsx` and `.docx` supplements are parsed;
-multi-block worksheets are split into panel blocks with merged-cell header resolution, and discovery
-uses a fixed 200-paper window so `--offline` replays work at any `--limit`. Pass `--full-seeds` to
-scan the full PRNG seed bank (0–1000, 1990–2026, magic seeds) instead of the compact seed bank, and
-`--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER, duplicates,
-statcheck) without bibliography verification.
+endpoint is unavailable. Direct `.csv`, `.tsv`, `.xlsx`, `.docx` and `.zip` (tabular members only)
+supplements are parsed; multi-block worksheets are split into panel blocks with merged-cell header
+resolution, and discovery uses a fixed 200-paper window so `--offline` replays work at any `--limit`.
+Pass `--full-seeds` to scan the full PRNG seed bank (0–1000, 1990–2026, magic seeds) instead of the
+compact seed bank, `--include-review` to also write packs for `NEEDS_HUMAN_REVIEW` findings (never
+auto-posted), and `--max-citations 0` to focus quickly on data-table forensics (PRNG, GRIM/GRIMMER,
+duplicates, statcheck) without bibliography verification.
+
+Evidence Pack verification is fail-closed: `evidence.py` checks `verdict.json`'s `bundle_id` and
+provenance hashes against `data/input.json`, `reproduce.sha256`, and the embedded data hash in
+`reproduce.py`, then recomputes the finding offline with stdlib math (GRIM, % GRIM, GRIMMER, PRNG
+with optional NumPy, statcheck p-values, duplicate series patterns, and citation notices). Unknown
+detector/code pairs print `UNSUPPORTED:` and exit non-zero instead of passing.
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
@@ -80,7 +87,7 @@ litmus/
 │       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   └── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
-│       ├── evidence.py       <- Reproducible Evidence Pack builder + standalone offline reproduce.py
+│       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors
 │       ├── render.py         <- Dark-theme 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
 │       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi, sweep)

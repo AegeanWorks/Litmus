@@ -54,6 +54,31 @@ def _column_is_nontrivial(col: tuple[ParsedNumber, ...]) -> bool:
     return not distinct.issubset(_TRIVIAL_VALUES)
 
 
+def _duplicate_proof(
+    *,
+    pattern: str,
+    n: int,
+    k_cells: int,
+    total_pairs: int,
+    log10_fp: float,
+    a_vals: tuple[ParsedNumber, ...],
+    b_vals: tuple[ParsedNumber, ...],
+    extra: dict[str, object] | None = None,
+) -> dict[str, object]:
+    proof: dict[str, object] = {
+        "pattern": pattern,
+        "n": n,
+        "k_cells": k_cells,
+        "total_pairs": total_pairs,
+        "log10_fp": round(log10_fp, 3),
+        "values_a": [v.raw for v in a_vals],
+        "values_b": [v.raw for v in b_vals],
+    }
+    if extra:
+        proof.update(extra)
+    return proof
+
+
 def _check_pair(
     col_a: tuple[ParsedNumber, ...],
     col_b: tuple[ParsedNumber, ...],
@@ -98,7 +123,15 @@ def _check_pair(
             location=f"{loc_a} <-> {loc_b}",
             log10_fp=round(log10_fp, 3),
             reported_values=tuple(v.raw for v in a_vals[:6]),
-            proof={"pattern": "IDENT", "n": n, "k_cells": k_cells, "log10_fp": round(log10_fp, 3)},
+            proof=_duplicate_proof(
+                pattern="IDENT",
+                n=n,
+                k_cells=k_cells,
+                total_pairs=total_pairs,
+                log10_fp=log10_fp,
+                a_vals=a_vals,
+                b_vals=b_vals,
+            ),
             public_eligible=(tier == ConfidenceTier.VERIFIED_ANOMALY),
         )
 
@@ -123,13 +156,16 @@ def _check_pair(
             location=f"{loc_a} <-> {loc_b}",
             log10_fp=round(log10_fp, 3),
             reported_values=tuple(v.raw for v in b_vals[:6]),
-            proof={
-                "pattern": "OFFSET",
-                "offset": str(offset_val),
-                "n": n,
-                "k_cells": k_cells,
-                "log10_fp": round(log10_fp, 3),
-            },
+            proof=_duplicate_proof(
+                pattern="OFFSET",
+                n=n,
+                k_cells=k_cells,
+                total_pairs=total_pairs,
+                log10_fp=log10_fp,
+                a_vals=a_vals,
+                b_vals=b_vals,
+                extra={"offset": str(offset_val)},
+            ),
             public_eligible=(tier == ConfidenceTier.VERIFIED_ANOMALY),
         )
 
@@ -176,14 +212,19 @@ def _check_pair(
                             location=f"{loc_a} <-> {loc_b}",
                             log10_fp=round(log10_fp, 3),
                             reported_values=tuple(v.raw for v in b_vals[:6]),
-                            proof={
-                                "pattern": "AFFINE",
-                                "slope": slope,
-                                "intercept_scaled": intercept,
-                                "n": n,
-                                "k_cells": k_cells,
-                                "log10_fp": round(log10_fp, 3),
-                            },
+                            proof=_duplicate_proof(
+                                pattern="AFFINE",
+                                n=n,
+                                k_cells=k_cells,
+                                total_pairs=total_pairs,
+                                log10_fp=log10_fp,
+                                a_vals=a_vals,
+                                b_vals=b_vals,
+                                extra={
+                                    "slope": slope,
+                                    "intercept_scaled": intercept,
+                                },
+                            ),
                             public_eligible=(tier == ConfidenceTier.VERIFIED_ANOMALY),
                         )
     return None

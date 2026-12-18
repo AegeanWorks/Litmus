@@ -90,7 +90,17 @@ def check_test_statistic(
             location=location,
             log10_fp=float("-inf"),
             reported_values=(f"{st}={stat_raw}", f"p{p_operator}{p_raw}"),
-            proof={"stat_type": st, "stat": stat_raw, "p": p_raw, "reason": impossible_reason},
+            proof={
+                "stat_type": st,
+                "stat": stat_raw,
+                "df1": df1,
+                "df2": df2,
+                "p": p_raw,
+                "p_normalized": format(p_parsed.value, "f"),
+                "p_operator": p_operator,
+                "one_tailed_allowed": one_tailed_allowed,
+                "reason": impossible_reason,
+            },
             public_eligible=True,
         )
 
@@ -151,6 +161,9 @@ def check_test_statistic(
             "df1": df1,
             "df2": df2,
             "p_reported": p_raw,
+            "p_normalized": format(p_parsed.value, "f"),
+            "p_operator": p_operator,
+            "one_tailed_allowed": one_tailed_allowed,
             "p_recomputed": p_best,
             "log10_gap": round(gap, 3),
         },
