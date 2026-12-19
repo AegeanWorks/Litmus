@@ -196,6 +196,36 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_thread_export(args: argparse.Namespace) -> int:
+    from litmus.io_utils import write_atomic_text
+    from litmus.xthreads import export_threads, render_threads_markdown
+
+    try:
+        export = export_threads(
+            [Path(p) for p in args.roots], status=args.status
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    markdown = render_threads_markdown(export)
+    if args.out:
+        out_path = Path(args.out)
+        write_atomic_text(out_path, markdown)
+        print(
+            json.dumps(
+                {
+                    "status_filter": export["status_filter"],
+                    "threads_count": export["threads_count"],
+                    "out": str(out_path),
+                },
+                indent=2,
+            )
+        )
+        return 0
+    print(markdown)
+    return 0
+
+
 def _cmd_thread_queue(args: argparse.Namespace) -> int:
     from litmus.xthreads import list_thread_queue
 
@@ -610,6 +640,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="Emit the full JSON queue report"
     )
     p_queue.set_defaults(func=_cmd_thread_queue)
+
+    p_export = sub.add_parser(
+        "thread-export",
+        help="Export drafted or approved X threads as one Markdown bundle.",
+    )
+    p_export.add_argument(
+        "roots", nargs="+", help="Pack directories or parent directories containing packs"
+    )
+    p_export.add_argument(
+        "--status",
+        choices=("draft", "approved"),
+        default="approved",
+        help="Export threads in this approval state (default: approved)",
+    )
+    p_export.add_argument(
+        "--out", default=None, help="Write the Markdown bundle atomically to this path"
+    )
+    p_export.set_defaults(func=_cmd_thread_export)
 
     p_approve = sub.add_parser("thread-approve", help="Approve a drafted X thread for a pack.")
     p_approve.add_argument("pack_dir", help="Path to an evidence pack directory")

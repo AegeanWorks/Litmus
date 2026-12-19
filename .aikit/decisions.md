@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-23 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+24 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (3): 1, 6, 22
 - **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
-- **other** (13): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21, 23
+- **other** (14): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21, 23, 24
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -188,3 +188,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: Packs carry `thread.md` and `thread.status.json` in `draft` or `approved` state, and `thread-approve` transitions one pack, but there was no way to see the whole human-approval queue under `findings/` (or nested batch job directories) before approving and posting.
 - **Decision**: Add `list_thread_queue(roots, status=None)` in `xthreads.py`: recursively find `thread.status.json` files under files-and-directories roots (single pack directories supported, resolved paths de-duplicated), count drafts/approved/other, and return sorted item records with pack path, name, finding_id, status, reviewer, created/approved timestamps and whether `thread.md` exists. Add `litmus thread-queue ROOTS... [--status draft|approved] [--json]`: human `[status] path` lines plus a compact JSON count summary by default, full JSON with `--json`, exit 0 when no malformed status files are seen, exit 1 if any `other`, exit 2 on invalid status filters or missing/non-directory roots. Register the command in `inventory.py` and document it in the README.
 - **Consequences**: Editors can list pending drafts or approved threads across corpora in one command without any posting capability. 4 new v25 tests cover draft/approved counting and filtering, single-pack and invalid inputs, empty queues and CLI output/exit codes; suite is 173 tests.
+
+### ADR-024: Thread export bundle (`litmus thread-export`)
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-023 listed the queue, but editors still had to open each pack's `thread.md` individually to copy approved or draft threads into X. Posting must stay manual (no X API integration), so a single ready-to-copy bundle is the safe bridge.
+- **Decision**: Add `export_threads(roots, status="approved")` in `xthreads.py`: reuse `list_thread_queue`, rebuild each thread's posts from `verdict.json` with `build_thread_posts`, and only include packs whose recomputed post hashes still match `thread.status.json` `post_hashes` (tampered or stale threads are skipped). Return per-thread pack path, finding id, DOI, reviewer, approval timestamp, posts, weighted lengths and hashes. Add `render_threads_markdown(export)` producing one Markdown bundle with per-post 280-weight labels. Add `litmus thread-export ROOTS... [--status draft|approved] [--out PATH]`: prints Markdown by default, or writes it atomically and prints a JSON summary with `--out`; exit 2 with `Why:`/`Fix:` for invalid/missing roots. Register in `inventory.py` and document in the README.
+- **Consequences**: Approved threads can be reviewed and posted manually from one file, and threads whose content no longer matches the approved hashes are excluded. 4 new v26 tests cover approved/draft selection, hash-tamper exclusion, missing roots and CLI bundle writing; suite is 177 tests.

@@ -248,6 +248,78 @@ def list_thread_queue(
     }
 
 
+def export_threads(
+    roots: Sequence[Path],
+    *,
+    status: str = "approved",
+) -> dict[str, Any]:
+    """Collect thread posts for packs in approval state `status` and verify hashes."""
+    queue = list_thread_queue(roots, status=status)
+    exported: list[dict[str, Any]] = []
+    for item in queue["items"]:
+        pack_dir = Path(item["pack"])
+        verdict_path = pack_dir / "verdict.json"
+        if not verdict_path.is_file():
+            continue
+        try:
+            verdict = json.loads(verdict_path.read_text(encoding="utf-8"))
+            status_payload = json.loads(
+                (pack_dir / "thread.status.json").read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError):
+            continue
+        posts = build_thread_posts(verdict)
+        expected_hashes = status_payload.get("post_hashes") or []
+        actual_hashes = [sha256_bytes(post.encode("utf-8")) for post in posts]
+        if expected_hashes and expected_hashes != actual_hashes:
+            continue
+        exported.append(
+            {
+                "pack": str(pack_dir),
+                "name": pack_dir.name,
+                "finding_id": status_payload.get("finding_id"),
+                "doi": verdict.get("paper", {}).get("doi"),
+                "status": status_payload.get("status"),
+                "reviewer": status_payload.get("reviewer"),
+                "approved_at": status_payload.get("approved_at"),
+                "posts": posts,
+                "post_weights": [weighted_x_length(post) for post in posts],
+                "post_hashes": actual_hashes,
+            }
+        )
+    return {
+        "status_filter": status,
+        "threads_count": len(exported),
+        "threads": exported,
+    }
+
+
+def render_threads_markdown(export: dict[str, Any]) -> str:
+    """Render an exported thread bundle as Markdown."""
+    lines = [
+        "# Litmus @AegeanWorks Thread Bundle",
+        "",
+        f"Status filter: {export.get('status_filter')}; threads: {export.get('threads_count')}",
+        "",
+    ]
+    for thread in export.get("threads", []):
+        lines.append(f"## {thread['finding_id'][:12] if thread.get('finding_id') else thread['name']}")
+        lines.append("")
+        lines.append(f"- DOI: {thread.get('doi')}")
+        lines.append(f"- Pack: {thread.get('pack')}")
+        if thread.get("reviewer"):
+            lines.append(f"- Reviewer: {thread.get('reviewer')}")
+        if thread.get("approved_at"):
+            lines.append(f"- Approved at: {thread.get('approved_at')}")
+        lines.append("")
+        for idx, post in enumerate(thread["posts"], start=1):
+            lines.append(f"### Post {idx} ({thread['post_weights'][idx - 1]}/280)")
+            lines.append("")
+            lines.append(post)
+            lines.append("")
+    return "\n".join(lines)
+
+
 def approve_thread(pack_dir: Path, *, reviewer: str) -> dict[str, Any]:
     """Transition a drafted thread to `approved` after re-validating lint rules."""
     if not reviewer.strip():

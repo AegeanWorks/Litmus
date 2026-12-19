@@ -49,6 +49,9 @@ PYTHONPATH=src python -m litmus.cli thread-queue findings/ --status draft
 # Approve a drafted @AegeanWorks X thread after human review
 PYTHONPATH=src python -m litmus.cli thread-approve findings/<finding_id> --reviewer <name>
 
+# Export approved (or draft) threads into one Markdown bundle for manual posting
+PYTHONPATH=src python -m litmus.cli thread-export findings/ --status approved --out approved-threads.md
+
 # Check Crossref (Retraction Watch `updated-by`) + OpenAlex ($0 singleton) retraction status
 PYTHONPATH=src python -m litmus.cli check-doi 10.1016/s0140-6736(97)11096-0
 
@@ -242,7 +245,7 @@ litmus/
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
-│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, history, schedule, verify, verify-all, thread-queue, thread-approve, check-doi, sweep, batch)
+│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, history, schedule, verify, verify-all, thread-queue, thread-export, thread-approve, check-doi, sweep, batch)
 ├── tests/                    <- Offline unit & end-to-end tests
 ├── demo.py                   <- AI-compat scripted drive (WORLD-DELTA lines)
 ├── inventory.py              <- AI-compat control inventory
