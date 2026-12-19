@@ -1,74 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797687840.5532,
-    "completed_head": "d3bc4ec5fb11cbf5634764a3bedcc76210202730",
-    "completed_tree": "7f0f326f0ab01e71a4169aceb09334215801162a",
+    "completed_at": 1797688736.06524,
+    "completed_head": "546d567cc1a163e3d093217c27f3648c084233ce",
+    "completed_tree": "97d9fbb0e29812a38586dbb5b9bab478a17cc55f",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797694890.48551,
+    "lease_until": 1797695685.83889,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T20-litmus-v20-batch-history",
-    "updated_at": 1797687690.48551
+    "task_id": "T21-litmus-v21-combined-history",
+    "updated_at": 1797688485.83889
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] T14 delivered: cross-table duplicate floods (>5 column pairs) collapse to one verifiable representative review finding with collapsed_column_pairs/sample locations; 6/6 AIKit gates passed, 129/129 tests; PLOS One 2023-2024 cache replay drops 302 -> 35 total findings (0 verified)",
-      "files_affected": [],
-      "head": "f7791e27830714a57973e6332336972abd02c8de",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T14-litmus-v14-collapse",
-      "timestamp": 1797669478.60962,
-      "timestamp_str": "2026-12-19 11:37:58",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T14-litmus-v14-collapse' completed successfully.",
-      "head": "f10a8b85097d5008b6ad28c172b3f04906c35b28",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T14-litmus-v14-collapse",
-      "timestamp": 1797669558.34929,
-      "timestamp_str": "2026-12-19 11:39:18"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Finish dihedral orientation-clone detection (images.py/evidence.py, v15 tests, README/ADR-012); [2/2] Relicense Litmus under MIT (LICENSE, REUSE, ASSETS, COMMERCIAL, README, pyproject, topics, ADR-013), pass 133-test suite + 6/6 gates, commit and deliver",
-      "files_affected": [],
-      "head": "2c161c755d55bcaacc015b02d9f4df1068445d51",
-      "impact_assessment": {
-        "benefits": "Flipped/rotated figure duplicates become verifiable review findings; MIT removes non-commercial/commercial-tier restrictions",
-        "mitigation": "Review-only tier, transforms/metric bounds checked fail-closed in reproduce.py, 4 new tests, existing 129 tests green, 6/6 AIKit gates",
-        "risks": "contract: new IMAGE_ORIENTATION_CLONE code and MIT license replacing ASL-1.1; dependency: none new; concurrency: orientation scan is local per-pair/review-only; state: existing atomic writes unchanged",
-        "why": "Complete the interrupted orientation-clone work and apply the requested MIT license change so Litmus is freely reusable"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "cc0946703e3c8f68932577340d17f132f1853072a8f99a081dbf3fbcea400f93",
-      "status": "in_progress",
-      "task_id": "T15-litmus-v15-orientation-mit",
-      "timestamp": 1797682886.07955,
-      "timestamp_str": "2026-12-19 15:21:26"
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -343,6 +288,55 @@
       "task_id": "T20-litmus-v20-batch-history",
       "timestamp": 1797687840.5532,
       "timestamp_str": "2026-12-19 16:44:00"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Combine multiple ledgers/directories in litmus history (resolve_history_paths/load_histories/sources summary, v21 tests, README/ADR-019); [2/2] Pass 156-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "935499d737ba3ba1ffff941ef42a9a290e778c72",
+      "impact_assessment": {
+        "benefits": "Merged unique/repeated finding summaries across files and batch history directories with source provenance",
+        "mitigation": "4 new tests for directory expansion, merge, fail-closed errors and CLI; 156 tests green; 6/6 gates",
+        "risks": "contract: history CLI takes one or more paths and summary adds sources/sources_count; dependency: none new; concurrency: read-only; state: existing append-ledger format",
+        "why": "ADR-018 follow-up: batch and repeated-audit ledgers needed one combined summary"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "ec68048846a03ccb2ded900c934bb463f3356dbf065d6940ea0bd730bf3882b4",
+      "status": "in_progress",
+      "task_id": "T21-litmus-v21-combined-history",
+      "timestamp": 1797688456.77653,
+      "timestamp_str": "2026-12-19 16:54:16"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v21 delivered: litmus history merges multiple ledgers and batch history directories with source provenance; 6/6 AIKit gates passed, 156/156 tests; README/ADR-019 updated",
+      "files_affected": [],
+      "head": "935499d737ba3ba1ffff941ef42a9a290e778c72",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T21-litmus-v21-combined-history",
+      "timestamp": 1797688485.83889,
+      "timestamp_str": "2026-12-19 16:54:45"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T21-litmus-v21-combined-history' completed successfully.",
+      "head": "546d567cc1a163e3d093217c27f3648c084233ce",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T21-litmus-v21-combined-history",
+      "timestamp": 1797688736.06524,
+      "timestamp_str": "2026-12-19 16:58:56"
     }
   ],
   "version": 1
