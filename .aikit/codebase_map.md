@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `56`
-- **Total Classes**: `69`
-- **Total Top-Level Functions**: `278`
-- **Total Class Methods**: `193`
-- **Total Source Lines**: `16732`
+- **Total Python Modules**: `57`
+- **Total Classes**: `70`
+- **Total Top-Level Functions**: `280`
+- **Total Class Methods**: `198`
+- **Total Source Lines**: `16859`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`56` module(s))
+- **Indexed**: python (`57` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -1018,6 +1018,25 @@
   - Method `.test_tampered_pack_is_reported_as_failed()`
   - Method `.test_single_pack_directory_and_missing_roots()`
   - Method `.test_cli_verify_all_exit_codes_and_json()`
+
+**Functions:**
+- `def _table()`
+- `def _paper()`
+
+---
+
+### [`tests/test_v25_thread_queue.py`](tests/test_v25_thread_queue.py)
+> *Offline tests for v25: thread approval queue listing.*
+
+**Size**: `127` lines
+
+**Classes:**
+- `class TestThreadQueue`
+  - Method `._make_pack(root, doi)`
+  - Method `.test_queue_lists_drafts_and_approved_with_counts()`
+  - Method `.test_queue_accepts_single_pack_and_rejects_bad_inputs()`
+  - Method `.test_queue_ignores_dirs_without_thread_status()`
+  - Method `.test_cli_thread_queue_text_json_and_errors()`
 
 **Functions:**
 - `def _table()`
