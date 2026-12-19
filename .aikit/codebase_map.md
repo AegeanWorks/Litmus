@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `58`
-- **Total Classes**: `71`
-- **Total Top-Level Functions**: `286`
-- **Total Class Methods**: `202`
-- **Total Source Lines**: `17149`
+- **Total Python Modules**: `60`
+- **Total Classes**: `72`
+- **Total Top-Level Functions**: `290`
+- **Total Class Methods**: `207`
+- **Total Source Lines**: `17413`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`58` module(s))
+- **Indexed**: python (`60` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -415,6 +415,17 @@
 **Functions:**
 - `def _load_font(size, mono)`
 - `def render_evidence_card(pack_dir, *, output_path)` - *Render a crisp 1200x675 PNG evidence card from a pack's verdict.json.*
+
+---
+
+### [`src/litmus/report.py`](src/litmus/report.py)
+> *Corpus report over existing Evidence Packs (verdict.json summaries).*
+
+**Size**: `127` lines
+
+**Functions:**
+- `def build_corpus_report(roots, *, tier)` - *Summarize packs by paper, tier, detector and code.*
+- `def render_corpus_report_text(report)` - *Render a compact human-readable corpus report.*
 
 ---
 
@@ -1063,6 +1074,25 @@
 **Functions:**
 - `def _table()`
 - `def _make_pack(root, doi)`
+
+---
+
+### [`tests/test_v27_corpus_report.py`](tests/test_v27_corpus_report.py)
+> *Offline tests for v27: corpus report over existing Evidence Packs.*
+
+**Size**: `137` lines
+
+**Classes:**
+- `class TestCorpusReport`
+  - Method `.test_report_aggregates_papers_tiers_and_codes()`
+  - Method `.test_tier_filter_narrows_report()`
+  - Method `.test_tampered_verdict_counts_as_malformed()`
+  - Method `.test_invalid_tier_and_missing_root_fail_closed()`
+  - Method `.test_cli_report_text_json_out_and_errors()`
+
+**Functions:**
+- `def _table()`
+- `def _make_pack(root, doi, tier)`
 
 ---
 
