@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797631158.05597,
-    "completed_head": "20bb5fea32222ab7e1cdec991ef56367f759173c",
-    "completed_tree": "904db2257501b588184602f4f6a844582265b0d5",
+    "completed_at": 1797667793.62436,
+    "completed_head": "04b46c8a1b7b8028c504cc308ad579a53b7eb788",
+    "completed_tree": "482e9d6f032cd549b98f8db46b3ce4d061ffb9bc",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797638326.84153,
+    "lease_until": 1797674694.5718,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T12-litmus-v12-grouped-and-shifted",
-    "updated_at": 1797631126.84153,
+    "task_id": "T13-litmus-v13-scaled-and-guards",
+    "updated_at": 1797667494.5718,
     "workspaces": [
       {
         "name": "litmus",
@@ -20,65 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] Panel/block split for multi-block XLSX (merged-cell banners + repeated headers), constant/grid guards, chunked cached PRNG (1536 values, column_offset, --full-seeds), PLOS multi-journal + DOCX supplements, fixed 200-paper discovery window; 6/6 AIKit gates passed, 69/69 tests green (6.8s); NatComm 25 cached papers 0 verified false positives; 50-paper live sweep 1 verified GRIM pack",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T06-litmus-v6-sensitivity",
-      "timestamp": 1797577074.76257,
-      "timestamp_str": "2026-12-18 09:57:54",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T06-litmus-v6-sensitivity' completed successfully.",
-      "head": "0fff242c8b7bf8c6754b725413860cff2a9a85b1",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T06-litmus-v6-sensitivity",
-      "timestamp": 1797577095.55403,
-      "timestamp_str": "2026-12-18 09:58:15"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Make reproduce.py fail closed; add offline verification of DUPLICATE_BLOCK and STATCHECK_P_MISMATCH; anchor verify_evidence_pack to verdict bundle_id and provenance hashes; expose --include-review and direct .zip supplements; [2/2] Update ADR/README, run 77-test suite + 6/6 AIKit gates, replay 50-paper hunt, deliver",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Every emitted pack family is independently recomputed offline or fails closed; tampering with verdict/data/code is detected; users can opt into review packs and ZIP supplements",
-        "mitigation": "New regression tests cover duplicate IDENT/OFFSET/AFFINE verification, statcheck mismatch verification, unsupported fail-closed behavior, anchor tampering, ZIP extraction, CLI flag; existing cached GRIM pack still verifies; 77/77 tests",
-        "risks": "contract: duplicate proofs now include full series strings (finding IDs change); dependency: stdlib math only, no new deps; concurrency: no shared mutable state; state: pack anchors add canonical hash checks",
-        "why": "reproduce.py rubber-stamped DUPLICATE_BLOCK and STATCHECK_P_MISMATCH packs and verify_evidence_pack only checked reproduce.sha256, undermining the reproducible-proof promise"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "cff6aafd56eca06efb4c394b58cd988f298a9cd70319549e467ec54fe158b707",
-      "status": "in_progress",
-      "task_id": "T07-litmus-v7-verifier-integrity",
-      "timestamp": 1797580215.45684,
-      "timestamp_str": "2026-12-18 10:50:15",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -408,6 +349,67 @@
       "task_id": "T12-litmus-v12-grouped-and-shifted",
       "timestamp": 1797631158.05597,
       "timestamp_str": "2026-12-19 00:59:18"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/3] Add rescaled within-image and canvas-normalized cross-image clone detection with reusable FFT NCC engine; [2/3] Fix live-hunt false positives: JATS colspan span groups and wide-table duplicate review guard; [3/3] Update README/ADR-010, pass 126-test suite + 6/6 AIKit gates, replay cached and PLOS 2023-2024 caches, deliver",
+      "files_affected": [],
+      "head": "0e1260d7f7d9317f1f4533adb4435bc3bae769f9",
+      "impact_assessment": {
+        "benefits": "Scale-tolerant image clone candidates surface at review tier, JATS merged cells are no longer double-counted as duplicate columns, wide feature matrices no longer auto-verify, and image scanning is faster via cached FFT/integral engine",
+        "mitigation": "Review-only tiers for rescaled/normalized/wide-table findings; disjoint-rectangle and peak-margin thresholds; live cache replay drops verified false packs 13 -> 0; 126 tests pass; cached 12-paper replay unchanged at 25 review findings",
+        "risks": "contract: PaperImage grid max 256, new IMAGE_RESCALED_CLONE code, normalized shifted-clone proof fields, PaperTable.span_groups; dependency: existing numpy/scipy/Pillow only; concurrency: engine objects are per-image local state; state: existing atomic writes unchanged",
+        "why": "ADR-009 follow-ups plus a live PLOS One 2023-2024 audit exposed rescaled-canvas gaps and 13 false VERIFIED duplicate packs from colspan JATS cells and a 256-column k-mer feature table"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "d68cf13081163883175e51a60f15d20c5908b40af5d6b5fe63db550265b8b85a",
+      "status": "in_progress",
+      "task_id": "T13-litmus-v13-scaled-and-guards",
+      "timestamp": 1797667129.9094,
+      "timestamp_str": "2026-12-19 10:58:49",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[3/3] v13 delivered: rescaled within-image clone detection, canvas-scale-normalized cross-image shifted clones, 256px clone grid with reusable FFT NCC engine, JATS colspan span-group guard, wide-table review guard; 6/6 AIKit gates passed, 126/126 tests; live PLOS One 2023-2024 cache replay dropped from 13 false VERIFIED packs to 0, cached 12-paper replay unchanged at 25 review findings",
+      "files_affected": [],
+      "head": "0e1260d7f7d9317f1f4533adb4435bc3bae769f9",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T13-litmus-v13-scaled-and-guards",
+      "timestamp": 1797667494.5718,
+      "timestamp_str": "2026-12-19 11:04:54",
+      "workspaces": [
+        {
+          "name": "litmus",
+          "path": "projects/litmus"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T13-litmus-v13-scaled-and-guards' completed successfully.",
+      "head": "04b46c8a1b7b8028c504cc308ad579a53b7eb788",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T13-litmus-v13-scaled-and-guards",
+      "timestamp": 1797667793.62436,
+      "timestamp_str": "2026-12-19 11:09:53"
     }
   ],
   "version": 1
