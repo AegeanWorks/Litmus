@@ -1,68 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797691322.51054,
-    "completed_head": "f2c7ed9be7c9afd2868555c28ff122e85eae5ff9",
-    "completed_tree": "aa6d1e86cba605795cf3b5c8962088869e039b44",
+    "completed_at": 1797692114.22534,
+    "completed_head": "d46b3c4f78cf4a1040687edddd431e972246eca6",
+    "completed_tree": "8d8dbe5c16cb7082c1d47a61e7732f1fc6f99cf6",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797698449.4719,
+    "lease_until": 1797699235.23933,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T25-litmus-v25-thread-queue",
-    "updated_at": 1797691249.4719
+    "task_id": "T26-litmus-v26-thread-export",
+    "updated_at": 1797692035.23933
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] v19 delivered: sweeps record findings with stable finding ids and pack names into the verdict history ledger via --history; 6/6 AIKit gates passed, 148/148 tests; README/ADR-017 updated",
-      "files_affected": [],
-      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T19-litmus-v19-sweep-history",
-      "timestamp": 1797686717.98242,
-      "timestamp_str": "2026-12-19 16:25:17"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T19-litmus-v19-sweep-history' completed successfully.",
-      "head": "ff0f3845783eab2c762cf6a9d7ef877740876609",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T19-litmus-v19-sweep-history",
-      "timestamp": 1797686790.97819,
-      "timestamp_str": "2026-12-19 16:26:30"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Add per-job batch history ledgers (run_batch history_dir/job history override, batch --history-dir, v20 tests, README/ADR-018); [2/2] Pass 152-test suite + 6/6 gates, commit and push",
-      "files_affected": [],
-      "head": "98bd2ba58b8b01da354bd08b7d8038bda2a8ea8f",
-      "impact_assessment": {
-        "benefits": "Each batch job writes its own readable history ledger without concurrent append contention",
-        "mitigation": "4 new tests for per-job ledgers, overrides, validation errors and CLI flag; 152 tests green; 6/6 gates",
-        "risks": "contract: run_batch history_dir param, job history option and history_path result field; dependency: none new; concurrency: per-job separate ledgers; state: append+fsync JSONL",
-        "why": "ADR-017 follow-up: batch runs did not forward history recording per job"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "14be7b3e0eb6621aeb9e6c2d0c799dc537b41776eb34916189bc78d0014f81bf",
-      "status": "in_progress",
-      "task_id": "T20-litmus-v20-batch-history",
-      "timestamp": 1797687620.65686,
-      "timestamp_str": "2026-12-19 16:40:20"
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -337,6 +288,55 @@
       "task_id": "T25-litmus-v25-thread-queue",
       "timestamp": 1797691322.51054,
       "timestamp_str": "2026-12-19 17:42:02"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add thread-export Markdown bundle (export_threads/render_threads_markdown, CLI thread-export, inventory, v26 tests, README/ADR-024); [2/2] Pass 177-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "impact_assessment": {
+        "benefits": "One Markdown bundle of approved or draft threads with post weights and tamper-hash checks",
+        "mitigation": "4 new tests for status selection, hash tamper exclusion, bad roots and CLI output; 177 tests green; 6/6 gates",
+        "risks": "contract: new thread-export subcommand and export helpers; dependency: none new; concurrency: read-only; state: optional atomic Markdown output",
+        "why": "Editors had to open each pack thread.md individually to copy approved threads to X"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "03e7c4316c77c371ec9cf1770a6286dac8e568e50c2a6dbc7c3eb82d899325ce",
+      "status": "in_progress",
+      "task_id": "T26-litmus-v26-thread-export",
+      "timestamp": 1797692033.20571,
+      "timestamp_str": "2026-12-19 17:53:53"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v26 delivered: thread-export renders approved/draft threads into one Markdown bundle with post-hash validation; 177/177 tests, README/ADR-024 updated",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T26-litmus-v26-thread-export",
+      "timestamp": 1797692035.23933,
+      "timestamp_str": "2026-12-19 17:53:55"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T26-litmus-v26-thread-export' completed successfully.",
+      "head": "d46b3c4f78cf4a1040687edddd431e972246eca6",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T26-litmus-v26-thread-export",
+      "timestamp": 1797692114.22534,
+      "timestamp_str": "2026-12-19 17:55:14"
     }
   ],
   "version": 1
