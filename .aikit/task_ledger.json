@@ -1,79 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797686055.47705,
-    "completed_head": "272f52f1f571faa359e16f8bfbfa2f1a63eb0127",
-    "completed_tree": "c6a9c0a56421f432fe77c8f7e9e9b15c569a055c",
+    "completed_at": 1797686790.97819,
+    "completed_head": "ff0f3845783eab2c762cf6a9d7ef877740876609",
+    "completed_tree": "920b625aedefec755a4d694bc6fb73e8ce96d948",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797693184.05734,
+    "lease_until": 1797693917.98242,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T18-litmus-v18-history",
-    "updated_at": 1797685984.05734
+    "task_id": "T19-litmus-v19-sweep-history",
+    "updated_at": 1797686717.98242
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[3/3] v12 delivered: grouped PDF header stitching + 3-line captions, NCC offset-shifted clone detection (IMAGE_SHIFTED_CLONE review only) with spatial tile coverage and fail-closed verification; 6/6 AIKit gates passed, 119/119 tests; cached 12-paper replay unchanged (25 findings), live 15-paper Scientific Reports PDF/image sweep 15 audited in 18.6s with 0 verified false positives and 15 review findings",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T12-litmus-v12-grouped-and-shifted",
-      "timestamp": 1797631126.84153,
-      "timestamp_str": "2026-12-19 00:58:46",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T12-litmus-v12-grouped-and-shifted' completed successfully.",
-      "head": "20bb5fea32222ab7e1cdec991ef56367f759173c",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T12-litmus-v12-grouped-and-shifted",
-      "timestamp": 1797631158.05597,
-      "timestamp_str": "2026-12-19 00:59:18"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/3] Add rescaled within-image and canvas-normalized cross-image clone detection with reusable FFT NCC engine; [2/3] Fix live-hunt false positives: JATS colspan span groups and wide-table duplicate review guard; [3/3] Update README/ADR-010, pass 126-test suite + 6/6 AIKit gates, replay cached and PLOS 2023-2024 caches, deliver",
-      "files_affected": [],
-      "head": "0e1260d7f7d9317f1f4533adb4435bc3bae769f9",
-      "impact_assessment": {
-        "benefits": "Scale-tolerant image clone candidates surface at review tier, JATS merged cells are no longer double-counted as duplicate columns, wide feature matrices no longer auto-verify, and image scanning is faster via cached FFT/integral engine",
-        "mitigation": "Review-only tiers for rescaled/normalized/wide-table findings; disjoint-rectangle and peak-margin thresholds; live cache replay drops verified false packs 13 -> 0; 126 tests pass; cached 12-paper replay unchanged at 25 review findings",
-        "risks": "contract: PaperImage grid max 256, new IMAGE_RESCALED_CLONE code, normalized shifted-clone proof fields, PaperTable.span_groups; dependency: existing numpy/scipy/Pillow only; concurrency: engine objects are per-image local state; state: existing atomic writes unchanged",
-        "why": "ADR-009 follow-ups plus a live PLOS One 2023-2024 audit exposed rescaled-canvas gaps and 13 false VERIFIED duplicate packs from colspan JATS cells and a 256-column k-mer feature table"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "d68cf13081163883175e51a60f15d20c5908b40af5d6b5fe63db550265b8b85a",
-      "status": "in_progress",
-      "task_id": "T13-litmus-v13-scaled-and-guards",
-      "timestamp": 1797667129.9094,
-      "timestamp_str": "2026-12-19 10:58:49",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -366,6 +306,55 @@
       "task_id": "T18-litmus-v18-history",
       "timestamp": 1797686055.47705,
       "timestamp_str": "2026-12-19 16:14:15"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Record sweep findings into history ledger: finding_id/pack in sweep results, record_sweep_history, --history flag, v19 tests, README/ADR-017; [2/2] Pass 148-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "impact_assessment": {
+        "benefits": "Sweeps feed the same history ledger as local audits with stable finding ids and pack names",
+        "mitigation": "3 new tests for audited/retracted filtering, empty history and CLI flag; 148 tests green; 6/6 gates",
+        "risks": "contract: sweep summary gains journal/year/finding_id/pack and history_entries; new history_path param; dependency: none new; concurrency: history written once after all workers finish; state: append+fsync JSONL",
+        "why": "ADR-016 follow-up: multi-paper sweeps did not persist findings into the verdict history ledger"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "dc45ab61c638bd2430205cc8473503917d98df6893fa7e80c26863e6087e3366",
+      "status": "in_progress",
+      "task_id": "T19-litmus-v19-sweep-history",
+      "timestamp": 1797686599.88377,
+      "timestamp_str": "2026-12-19 16:23:19"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v19 delivered: sweeps record findings with stable finding ids and pack names into the verdict history ledger via --history; 6/6 AIKit gates passed, 148/148 tests; README/ADR-017 updated",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T19-litmus-v19-sweep-history",
+      "timestamp": 1797686717.98242,
+      "timestamp_str": "2026-12-19 16:25:17"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T19-litmus-v19-sweep-history' completed successfully.",
+      "head": "ff0f3845783eab2c762cf6a9d7ef877740876609",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T19-litmus-v19-sweep-history",
+      "timestamp": 1797686790.97819,
+      "timestamp_str": "2026-12-19 16:26:30"
     }
   ],
   "version": 1
