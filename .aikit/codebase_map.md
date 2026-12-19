@@ -11,7 +11,7 @@
 - **Total Classes**: `72`
 - **Total Top-Level Functions**: `290`
 - **Total Class Methods**: `207`
-- **Total Source Lines**: `17413`
+- **Total Source Lines**: `17453`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`60` module(s))
@@ -222,7 +222,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `1217` lines
+**Size**: `1246` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -237,7 +237,7 @@
 ### [`src/litmus/history.py`](src/litmus/history.py)
 > *Append-only audit verdict history ledger and summaries.*
 
-**Size**: `311` lines
+**Size**: `319` lines
 
 **Classes:**
 - `class AuditHistory` - *Append-only JSONL ledger of audited findings keyed by finding id.*
@@ -421,7 +421,7 @@
 ### [`src/litmus/report.py`](src/litmus/report.py)
 > *Corpus report over existing Evidence Packs (verdict.json summaries).*
 
-**Size**: `127` lines
+**Size**: `130` lines
 
 **Functions:**
 - `def build_corpus_report(roots, *, tier)` - *Summarize packs by paper, tier, detector and code.*

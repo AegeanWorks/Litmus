@@ -286,6 +286,8 @@ def _verify_prng(proof: dict, reported_values: list) -> bool:
     offset = int(proof["offset"])
     slope = float(proof["slope"])
     intercept = float(proof["intercept"])
+    if not (math.isfinite(slope) and math.isfinite(intercept)):
+        return False
     rounding_mode = str(proof.get("rounding_mode", "nearest"))
     ordering = str(proof.get("ordering", "ordered"))
     n = int(proof["n"])
@@ -312,19 +314,23 @@ def _verify_prng(proof: dict, reported_values: list) -> bool:
 
     if ordering == "sorted":
         win_sorted = sorted(win)
+        used_index = [False] * len(win_sorted)
         for raw in reported_values:
             scaled_val = int((Decimal(str(raw)) * scale).to_integral_value())
-            matched = False
-            for s in win_sorted:
+            matched_index = -1
+            for idx, s in enumerate(win_sorted):
+                if used_index[idx]:
+                    continue
                 diff = scale * (slope * s + intercept) - scaled_val
                 if rounding_mode == "nearest" and abs(diff) <= 0.5 + 1e-6:
-                    matched = True
+                    matched_index = idx
                     break
                 if rounding_mode == "floor" and -1e-6 <= diff < 1.0 + 1e-6:
-                    matched = True
+                    matched_index = idx
                     break
-            if not matched:
+            if matched_index < 0:
                 return False
+            used_index[matched_index] = True
         return True
 
     max_err = 0.0
@@ -349,8 +355,15 @@ def _verify_prng(proof: dict, reported_values: list) -> bool:
     return True
 
 
-def _verify_duplicate(proof: dict) -> bool:
+def _verify_duplicate(proof: dict, code: str = "") -> bool:
     pattern = str(proof.get("pattern", ""))
+    expected_pattern = {{
+        "DUP_IDENTICAL": "IDENT",
+        "DUP_OFFSET": "OFFSET",
+        "DUP_AFFINE": "AFFINE",
+    }}.get(code)
+    if expected_pattern is not None and pattern != expected_pattern:
+        return False
     a_raw = proof.get("values_a")
     b_raw = proof.get("values_b")
     if not isinstance(a_raw, list) or not isinstance(b_raw, list):
@@ -527,7 +540,10 @@ def _recompute_p_candidates(
             return []
         return [_betai(df2 / 2.0, df1 / 2.0, df2 / (df2 + df1 * stat_val))]
     if st == "chi2":
-        return [_gammq(df1 / 2.0, stat_val / 2.0)]
+        p_up = _gammq(df1 / 2.0, stat_val / 2.0)
+        if abs(df1 - 1.0) < 1e-9:
+            return [p_up, min(1.0, 2.0 * p_up)]
+        return [p_up]
     if st == "r":
         if abs(stat_val) >= 1.0:
             return []
@@ -624,7 +640,12 @@ def _verify_statcheck_impossible(proof: dict) -> bool:
 
 def _verify_citations_retracted(proof: dict) -> bool:
     notices = proof.get("crossref_notices")
-    has_crossref = isinstance(notices, list) and len(notices) > 0
+    retraction_types = {"retraction", "retraction-and-replacement"}
+    has_crossref = isinstance(notices, list) and any(
+        isinstance(notice, dict)
+        and str(notice.get("type", "")).lower() in retraction_types
+        for notice in notices
+    )
     return has_crossref or (proof.get("openalex_is_retracted") is True)
 
 
@@ -670,6 +691,8 @@ def _verify_image(code: str, proof: dict) -> bool:
             if not isinstance(pair, list) or len(pair) != 4:
                 return False
             x1, y1, x2, y2 = (int(v) for v in pair)
+            if min(x1, y1, x2, y2) < 0:
+                return False
             if (x1, y1) == (x2, y2):
                 return False
             if abs(x1 - x2) < block and abs(y1 - y2) < block:
@@ -968,7 +991,7 @@ def main() -> int:
     elif DETECTOR == "STATCHECK" and CODE == "STATCHECK_P_MISMATCH":
         verified = _verify_statcheck_mismatch(proof)
     elif DETECTOR == "DUPLICATE_BLOCK" and CODE in ("DUP_IDENTICAL", "DUP_OFFSET", "DUP_AFFINE"):
-        verified = _verify_duplicate(proof)
+        verified = _verify_duplicate(proof, CODE)
     elif DETECTOR == "IMAGE_FORENSICS" and CODE in (
         "IMAGE_IDENTICAL_BYTES",
         "IMAGE_IDENTICAL_PIXELS",
@@ -1148,14 +1171,14 @@ def verify_evidence_pack(pack_dir: Path, *, timeout: float = 30.0) -> tuple[bool
     missing = [
         path.relative_to(pack_dir).as_posix()
         for path in (reproduce_path, sha_path, verdict_path, data_path)
-        if not path.exists()
+        if not path.is_file()
     ]
     if missing:
         return False, f"Missing Evidence Pack file(s): {', '.join(missing)}"
 
     try:
         verdict = json.loads(verdict_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return False, f"Invalid verdict.json: {exc}"
     if not isinstance(verdict, dict) or not isinstance(verdict.get("provenance"), dict):
         return False, "verdict.json missing provenance block"
@@ -1165,18 +1188,21 @@ def verify_evidence_pack(pack_dir: Path, *, timeout: float = 30.0) -> tuple[bool
     if len(expected_data_sha) != 64 or len(expected_repro_sha) != 64:
         return False, "verdict.json provenance hashes are malformed"
 
-    reproduce_text = reproduce_path.read_text(encoding="utf-8")
-    actual_repro_sha = sha256_bytes(reproduce_path.read_bytes())
+    try:
+        reproduce_text = reproduce_path.read_text(encoding="utf-8")
+        actual_repro_sha = sha256_bytes(reproduce_path.read_bytes())
+        sha_file_entry = sha_path.read_text(encoding="utf-8").strip().split()
+        data_file_text = data_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return False, f"Unreadable Evidence Pack file: {exc}"
     if actual_repro_sha != expected_repro_sha:
         return (
             False,
             f"reproduce.py SHA-256 mismatch: expected {expected_repro_sha}, got {actual_repro_sha}",
         )
-    sha_file_entry = sha_path.read_text(encoding="utf-8").strip().split()
     if not sha_file_entry or sha_file_entry[0] != expected_repro_sha:
         return False, "reproduce.sha256 does not match verdict.json provenance"
 
-    data_file_text = data_path.read_text(encoding="utf-8")
     try:
         data_payload = json.loads(data_file_text)
     except json.JSONDecodeError as exc:
@@ -1204,14 +1230,17 @@ def verify_evidence_pack(pack_dir: Path, *, timeout: float = 30.0) -> tuple[bool
     if recomputed_bundle != bundle_id:
         return False, f"verdict.json bundle_id mismatch: expected {bundle_id}, got {recomputed_bundle}"
 
-    proc = subprocess.run(
-        [sys.executable, str(reproduce_path)],
-        cwd=str(pack_dir),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(reproduce_path)],
+            cwd=str(pack_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=timeout,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"reproduce.py failed to run: {exc}"
     output = (proc.stdout + proc.stderr).strip()
     return proc.returncode == 0, output

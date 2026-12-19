@@ -784,9 +784,9 @@ def _discover_records(
         return filtered, search_sha256, "openalex"
 
     auto_errors: tuple[type[BaseException], ...] = (
-        (urllib.error.URLError, TimeoutError, FileNotFoundError)
+        _NETWORK_OR_PARSE_ERRORS + (FileNotFoundError,)
         if cache.offline
-        else (urllib.error.URLError, TimeoutError)
+        else _NETWORK_OR_PARSE_ERRORS
     )
     try:
         records, search_sha256 = search_europe_pmc(cache, query, page_size=window)

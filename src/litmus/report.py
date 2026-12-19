@@ -38,8 +38,11 @@ def build_corpus_report(
         if not isinstance(verdict, dict):
             malformed += 1
             continue
-        paper = verdict.get("paper") or {}
-        finding = verdict.get("finding") or {}
+        paper = verdict.get("paper")
+        finding = verdict.get("finding")
+        if not isinstance(paper, dict) or not isinstance(finding, dict):
+            malformed += 1
+            continue
         doi = str(paper.get("doi") or "")
         entry_tier = str(finding.get("tier") or "")
         if tier is not None and entry_tier != tier:

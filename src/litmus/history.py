@@ -129,6 +129,10 @@ def load_history(path: Path) -> list[dict[str, Any]]:
             "Fix: run audit-table or audit-image with --history PATH (or pass an existing ledger)."
         )
     lines = ledger_path.read_text(encoding="utf-8").splitlines()
+    last_non_empty = max(
+        (idx for idx, raw in enumerate(lines, start=1) if raw.strip()),
+        default=0,
+    )
     entries: list[dict[str, Any]] = []
     header_seen = False
     for idx, raw in enumerate(lines, start=1):
@@ -138,7 +142,7 @@ def load_history(path: Path) -> list[dict[str, Any]]:
         try:
             entry = json.loads(line)
         except json.JSONDecodeError as exc:
-            if idx == len(lines):
+            if idx == last_non_empty:
                 break
             raise ValueError(
                 f"History line {idx} in {ledger_path} is corrupt: {exc}\n"
@@ -146,14 +150,18 @@ def load_history(path: Path) -> list[dict[str, Any]]:
                 "Fix: repair or remove the corrupt ledger before retrying."
             ) from exc
         if not isinstance(entry, dict):
-            continue
+            raise ValueError(
+                f"History line {idx} in {ledger_path} is not a JSON object\n"
+                "Why: every ledger line must be a JSON object with a type field.\n"
+                "Fix: repair or remove the corrupt ledger before retrying."
+            )
         kind = entry.get("type")
         if kind == "header":
             header_seen = True
             continue
         if kind == "finding":
             entries.append(entry)
-    if not header_seen and lines:
+    if not header_seen:
         raise ValueError(
             f"History ledger {ledger_path} has no valid header line\n"
             "Why: the ledger must begin with a schema header line.\n"
