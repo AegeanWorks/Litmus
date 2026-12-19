@@ -9,9 +9,9 @@
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `56`
 - **Total Classes**: `69`
-- **Total Top-Level Functions**: `276`
+- **Total Top-Level Functions**: `278`
 - **Total Class Methods**: `193`
-- **Total Source Lines**: `16601`
+- **Total Source Lines**: `16732`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`56` module(s))
@@ -34,7 +34,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `14` lines
+**Size**: `15` lines
 
 ---
 
@@ -48,7 +48,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `759` lines
+**Size**: `808` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -56,6 +56,7 @@
 - `def _cmd_audit_image(args)`
 - `def _cmd_history(args)`
 - `def _cmd_schedule(args)`
+- `def _cmd_thread_queue(args)`
 - `def _cmd_verify_all(args)`
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
@@ -501,7 +502,7 @@
 ### [`src/litmus/xthreads.py`](src/litmus/xthreads.py)
 > *@AegeanWorks X thread builder, weighted char counter, tone linter, and approval queue.*
 
-**Size**: `184` lines
+**Size**: `265` lines
 
 **Functions:**
 - `def weighted_x_length(text)` - *Compute X weighted character length (URLs = 23, CJK/non-BMP = 2, ASCII = 1).*
@@ -509,6 +510,7 @@
 - `def _shorten(text, limit)`
 - `def build_thread_posts(verdict)` - *Build a neutral, deterministic 4-post @AegeanWorks X thread from verdict.json.*
 - `def draft_thread_for_pack(pack_dir, *, author_surnames)` - *Generate thread.md and thread.status.json in `draft` state after linting.*
+- `def list_thread_queue(roots, *, status)` - *List packs with drafted/approved thread status under roots (recursive, sorted).*
 - `def approve_thread(pack_dir, *, reviewer)` - *Transition a drafted thread to `approved` after re-validating lint rules.*
 
 ---

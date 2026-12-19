@@ -6,7 +6,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from litmus.io_utils import sha256_bytes, write_atomic_text
 
@@ -165,6 +165,87 @@ def draft_thread_for_pack(
         json.dumps(status_obj, indent=2, sort_keys=True) + "\n",
     )
     return thread_md, posts
+
+
+def list_thread_queue(
+    roots: Sequence[Path],
+    *,
+    status: str | None = None,
+) -> dict[str, Any]:
+    """List packs with drafted/approved thread status under roots (recursive, sorted)."""
+    allowed = {"draft", "approved"}
+    if status is not None and status not in allowed:
+        raise ValueError(
+            f"Invalid thread status filter: {status!r}\n"
+            "Why: thread status must be 'draft' or 'approved'.\n"
+            "Fix: pass --status draft (or approved), or omit --status."
+        )
+    if not roots:
+        raise ValueError(
+            "No roots given for thread queue\n"
+            "Why: thread-queue requires at least one pack or findings directory.\n"
+            "Fix: pass findings/ or a specific pack directory."
+        )
+    items: list[dict[str, Any]] = []
+    counts = {"draft": 0, "approved": 0, "other": 0}
+    seen: set[Path] = set()
+    for raw in roots:
+        root = Path(raw)
+        if not root.exists():
+            raise ValueError(
+                f"Path not found: {root}\n"
+                "Why: thread-queue requires existing pack or findings directories.\n"
+                "Fix: pass a findings directory or an evidence-pack directory."
+            )
+        if root.is_file():
+            raise ValueError(
+                f"Not a directory: {root}\n"
+                "Why: thread packs are directories containing thread.status.json.\n"
+                "Fix: pass the pack directory or a parent findings directory."
+            )
+        if (root / "thread.status.json").is_file():
+            candidates = [root]
+        else:
+            candidates = [p.parent for p in sorted(root.rglob("thread.status.json"))]
+        for pack_dir in candidates:
+            resolved = pack_dir.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            try:
+                payload = json.loads(
+                    (pack_dir / "thread.status.json").read_text(encoding="utf-8")
+                )
+            except (OSError, json.JSONDecodeError):
+                counts["other"] += 1
+                continue
+            state = str(payload.get("status") or "unknown")
+            if state in counts:
+                counts[state] += 1
+            else:
+                counts["other"] += 1
+            if status is not None and state != status:
+                continue
+            items.append(
+                {
+                    "pack": str(pack_dir),
+                    "name": pack_dir.name,
+                    "finding_id": payload.get("finding_id"),
+                    "status": state,
+                    "reviewer": payload.get("reviewer"),
+                    "created_at": payload.get("created_at"),
+                    "approved_at": payload.get("approved_at"),
+                    "has_thread_md": (pack_dir / "thread.md").is_file(),
+                }
+            )
+    return {
+        "status_filter": status,
+        "items_count": len(items),
+        "draft_count": counts["draft"],
+        "approved_count": counts["approved"],
+        "other_count": counts["other"],
+        "items": items,
+    }
 
 
 def approve_thread(pack_dir: Path, *, reviewer: str) -> dict[str, Any]:

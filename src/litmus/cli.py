@@ -196,6 +196,37 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_thread_queue(args: argparse.Namespace) -> int:
+    from litmus.xthreads import list_thread_queue
+
+    try:
+        summary = list_thread_queue(
+            [Path(p) for p in args.roots], status=args.status
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    if not args.json:
+        for item in summary["items"]:
+            reviewer = f" reviewer={item['reviewer']}" if item["reviewer"] else ""
+            print(f"[{item['status']}] {item['pack']}{reviewer}")
+        print(
+            json.dumps(
+                {
+                    "status_filter": summary["status_filter"],
+                    "items_count": summary["items_count"],
+                    "draft_count": summary["draft_count"],
+                    "approved_count": summary["approved_count"],
+                    "other_count": summary["other_count"],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(json.dumps(summary, indent=2))
+    return 0 if summary["other_count"] == 0 else 1
+
+
 def _cmd_verify_all(args: argparse.Namespace) -> int:
     from litmus.evidence import verify_evidence_packs
 
@@ -561,6 +592,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="Emit the full JSON report including per-pack output"
     )
     p_verify_all.set_defaults(func=_cmd_verify_all)
+
+    p_queue = sub.add_parser(
+        "thread-queue",
+        help="List drafted and approved X thread packs under one or more roots.",
+    )
+    p_queue.add_argument(
+        "roots", nargs="+", help="Pack directories or parent directories containing packs"
+    )
+    p_queue.add_argument(
+        "--status",
+        choices=("draft", "approved"),
+        default=None,
+        help="Only list threads in this approval state",
+    )
+    p_queue.add_argument(
+        "--json", action="store_true", help="Emit the full JSON queue report"
+    )
+    p_queue.set_defaults(func=_cmd_thread_queue)
 
     p_approve = sub.add_parser("thread-approve", help="Approve a drafted X thread for a pack.")
     p_approve.add_argument("pack_dir", help="Path to an evidence pack directory")

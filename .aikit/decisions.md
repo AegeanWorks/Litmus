@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-22 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+23 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (3): 1, 6, 22
 - **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
-- **other** (12): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21
+- **other** (13): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21, 23
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -181,3 +181,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: `litmus verify` checks one Evidence Pack. Sweeps and batch runs write many packs under `findings/` (and nested per-job directories), so re-verifying a corpus after upgrades or before publishing required scripting one call per pack. Missing packs, tampered packs and unsupported codes also needed a single clear report.
 - **Decision**: In `evidence.py`, add `discover_evidence_packs(roots)` which accepts pack directories (containing `verdict.json`) or parent directories recursively finding nested `verdict.json` files in sorted order, de-duplicating resolved paths and failing with `Why:`/`Fix:` for missing paths or files, and `verify_evidence_packs(roots, timeout=30.0)` returning `packs_found`, `verified_count`, `failed_count`, `all_verified` and per-pack `{pack, name, ok, status, output}` results (status `VERIFIED`, `FAILED` or `UNSUPPORTED`). Add `litmus verify-all ROOTS... [--json]` in `cli.py`: human lines plus a compact JSON summary by default, full JSON with `--json`, exit 0 only when every pack verifies, exit 1 when any pack fails and exit 2 on bad roots. Register the command in `inventory.py` and document it in the README.
 - **Consequences**: A single command re-verifies every pack produced by local audits, sweeps and batches and fails closed on any tampered or unsupported pack. 4 new v24 tests cover recursive discovery, tampered-pack failure reporting, single-pack and missing-root handling, and CLI exit codes/JSON; suite is 169 tests.
+
+### ADR-023: Thread approval queue listing (`litmus thread-queue`)
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: Packs carry `thread.md` and `thread.status.json` in `draft` or `approved` state, and `thread-approve` transitions one pack, but there was no way to see the whole human-approval queue under `findings/` (or nested batch job directories) before approving and posting.
+- **Decision**: Add `list_thread_queue(roots, status=None)` in `xthreads.py`: recursively find `thread.status.json` files under files-and-directories roots (single pack directories supported, resolved paths de-duplicated), count drafts/approved/other, and return sorted item records with pack path, name, finding_id, status, reviewer, created/approved timestamps and whether `thread.md` exists. Add `litmus thread-queue ROOTS... [--status draft|approved] [--json]`: human `[status] path` lines plus a compact JSON count summary by default, full JSON with `--json`, exit 0 when no malformed status files are seen, exit 1 if any `other`, exit 2 on invalid status filters or missing/non-directory roots. Register the command in `inventory.py` and document it in the README.
+- **Consequences**: Editors can list pending drafts or approved threads across corpora in one command without any posting capability. 4 new v25 tests cover draft/approved counting and filtering, single-pack and invalid inputs, empty queues and CLI output/exit codes; suite is 173 tests.
