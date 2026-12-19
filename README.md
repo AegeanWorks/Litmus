@@ -129,6 +129,10 @@ GRIM + GRIMMER count as one class).
   transforms of each high-variance tile: within-image matches require NCC >= 0.985, grid MAE <= 5.0
   and peak margin >= 0.02 (disjoint source/match), while cross-image matches use NCC >= 0.96,
   grid MAE <= 8.0 and peak margin >= 0.05; both emit `IMAGE_ORIENTATION_CLONE` review findings.
+  Small-angle in-plane rotations (+-5, +-10 degrees) are searched by rotating a 26x26 central crop
+  of each of the full-grid 32px tiles; within-image matches also skip overlapping rectangles, and
+  both within- and cross-image matches require NCC >= 0.95, grid MAE <= 8.0 and peak margin >= 0.05,
+  emitting `IMAGE_AFFINE_CLONE` review findings with `:affine` locations and offline verification.
   Default off to avoid downloading large figure files.
 - **Duplicate precision guards:** identical/offset/affine numeric columns across different worksheets
   of the same `.xlsx` workbook surface as `NEEDS_HUMAN_REVIEW` (never auto-verified), deduplicated so
@@ -201,7 +205,7 @@ litmus/
 │       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx/PDF guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   ├── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
-│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping block, NCC offset-shifted, rescaled & orientation clones
+│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping block, NCC offset-shifted, rescaled, orientation & small-angle rotated clones
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue

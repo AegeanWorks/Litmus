@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-13 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+14 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
 - **ledger** (1): 6
 - **license** (1): 13
-- **other** (8): 2, 4, 5, 7, 9, 10, 11, 12
+- **other** (9): 2, 4, 5, 7, 9, 10, 11, 12, 14
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -118,3 +118,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: The project owner requested changing the license to MIT so people can use Litmus freely. Litmus was previously under the Aegean Science License 1.1 (ASL-1.1) with a separate commercial tier, which restricted commercial, organizational and redistribution use.
 - **Decision**: Replace `LICENSE` with the standard MIT License (Copyright 2026 AegeanWorks), set `REUSE.toml` `SPDX-License-Identifier = "MIT"`, replace `LICENSES/LicenseRef-ASL-1.1.txt` with `LICENSES/MIT.txt`, add the MIT classifier to `pyproject.toml`, update `ASSETS.md` to MIT, rewrite `COMMERCIAL.md` to state that no separate commercial license exists, update the README tree and License section, and switch project topics from `source-available`/`aegean-science-license`/`commercial-license` to `open-source`/`mit-license`.
 - **Consequences**: Personal, academic and commercial use, modification, redistribution and sublicensing are all permitted under the MIT preserve-notice condition; no commercial license certificates apply to Litmus going forward. Previously published versions remain under the license they were released with.
+
+### ADR-014: Small-angle rotated (affine) image clone detection
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-012 left arbitrary affine warps out of scope. A figure panel tilted by a few degrees (for example 5-10 degrees) evades the dihedral orientation scan, the exact block scanner, the shifted/rescaled scans and the cross-block fingerprint comparison.
+- **Decision**: In `detectors/images.py`, add a small-angle rotation scan over the full-grid 32px tiling (`CLONE_AFFINE_TILE_LIMIT = 64` within-image, `CLONE_CROSS_AFFINE_TILES = 48` cross-image). For each tile, rotate a 26x26 central crop by `CLONE_AFFINE_ANGLES = (-10, -5, 5, 10)` degrees with bicubic resampling and match it with the reusable `_NccEngine` (`_affine_variants`, `_within_affine_clone`, `_cross_affine_clone`). Within-image matches reject overlapping source/match rectangles; both within and cross require NCC >= 0.95, grid MAE <= 8.0 and peak margin >= 0.05, emit review-only `IMAGE_AFFINE_CLONE` findings with `:affine` locations and `transform = rot+n deg` / `rot-n deg` names, and run only when no earlier clone finding fired for that image or pair. `evidence.py` adds fail-closed `reproduce.py` verification validating the angle allowlist, metric bounds, hashes, cross-image identity and coordinate bounds, and disjoint within-image rectangles.
+- **Consequences**: Panels rotated by up to about 12 degrees surface as offline-verifiable review findings while unrelated textures remain silent (noise NCC ceiling ~0.90). 4 new v16 tests bring the suite to 137 tests. Cost: affine scanning adds about 1-2s per textured image; large perspective/shear warps remain out of scope.
