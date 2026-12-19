@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `52`
-- **Total Classes**: `66`
-- **Total Top-Level Functions**: `264`
-- **Total Class Methods**: `180`
-- **Total Source Lines**: `15816`
+- **Total Python Modules**: `53`
+- **Total Classes**: `67`
+- **Total Top-Level Functions**: `267`
+- **Total Class Methods**: `184`
+- **Total Source Lines**: `15947`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`52` module(s))
+- **Indexed**: python (`53` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -952,6 +952,25 @@
 **Functions:**
 - `def _finding(location, code)`
 - `def _paper(doi)`
+
+---
+
+### [`tests/test_v22_history_baseline.py`](tests/test_v22_history_baseline.py)
+> *Offline tests for v22: diffing history summaries against a baseline ledger.*
+
+**Size**: `131` lines
+
+**Classes:**
+- `class TestHistoryBaselineDiff`
+  - Method `.test_diff_reports_new_resolved_and_unchanged()`
+  - Method `.test_identical_ledgers_have_no_diff()`
+  - Method `.test_baseline_diff_respects_tier_filter()`
+  - Method `.test_cli_history_baseline_merges_and_reports_diff()`
+
+**Functions:**
+- `def _finding(location, tier)`
+- `def _paper(doi)`
+- `def _load(path)`
 
 ---
 
