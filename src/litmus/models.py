@@ -58,6 +58,7 @@ class PaperTable:
     surrounding_text: str = ""
     sheet_name: str = ""
     multi_block: bool = False
+    span_groups: tuple[tuple[int, ...], ...] = ()
 
 
 @dataclass(frozen=True)

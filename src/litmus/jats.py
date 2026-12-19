@@ -165,17 +165,22 @@ def _iter_cell_children(tr: ET.Element) -> list[tuple[str, ET.Element]]:
     return result
 
 
-def _extract_section_rows(tr_elements: list[ET.Element]) -> list[tuple[list[str], bool]]:
-    """Build a row grid for a sequence of <tr>, honoring rowspan and colspan."""
-    rows_out: list[tuple[list[str], bool]] = []
-    active_spans: dict[int, tuple[int, str, bool]] = {}
+def _extract_section_rows(
+    tr_elements: list[ET.Element],
+) -> list[tuple[list[str], bool, list[tuple[int, int]]]]:
+    """Build a row grid for <tr>, honoring rowspan/colspan and recording colspan ranges."""
+    rows_out: list[tuple[list[str], bool, list[tuple[int, int]]]] = []
+    active_spans: dict[int, tuple[int, str, bool, int, int]] = {}
     for tr in tr_elements:
         carried: dict[int, tuple[str, bool]] = {}
-        next_spans: dict[int, tuple[int, str, bool]] = {}
-        for col, (rows_left, text, is_th) in active_spans.items():
+        next_spans: dict[int, tuple[int, str, bool, int, int]] = {}
+        row_spans: list[tuple[int, int]] = []
+        for col, (rows_left, text, is_th, span_start, span_len) in active_spans.items():
             carried[col] = (text, is_th)
             if rows_left > 1:
-                next_spans[col] = (rows_left - 1, text, is_th)
+                next_spans[col] = (rows_left - 1, text, is_th, span_start, span_len)
+            if span_len > 1 and (span_start, span_len) not in row_spans:
+                row_spans.append((span_start, span_len))
 
         placed: dict[int, tuple[str, bool]] = {}
         col = 0
@@ -186,11 +191,13 @@ def _extract_section_rows(tr_elements: list[ET.Element]) -> list[tuple[list[str]
             text = _text_content(child)
             colspan = _parse_span(child.attrib.get("colspan"))
             rowspan = _parse_span(child.attrib.get("rowspan"))
+            if colspan > 1:
+                row_spans.append((col, colspan))
             for offset in range(colspan):
                 target = col + offset
                 placed[target] = (text, is_th)
                 if rowspan > 1:
-                    next_spans[target] = (rowspan - 1, text, is_th)
+                    next_spans[target] = (rowspan - 1, text, is_th, col, colspan)
             col += colspan
 
         active_spans = next_spans
@@ -214,8 +221,53 @@ def _extract_section_rows(tr_elements: list[ET.Element]) -> list[tuple[list[str]
             else:
                 text = ""
             cells.append(text)
-        rows_out.append((cells, saw_cell and all_th))
+        rows_out.append((cells, saw_cell and all_th, row_spans))
     return rows_out
+
+
+_PLAIN_NUMBER_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$")
+
+
+def _numeric_span_groups(
+    body_rows: list[list[str]],
+    body_spans: list[list[tuple[int, int]]],
+    width: int,
+) -> tuple[tuple[int, ...], ...]:
+    """Union columns merged by a colspan cell in rows that contain numeric data."""
+    parent: dict[int, int] = {}
+
+    def find(x: int) -> int:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for row, spans in zip(body_rows, body_spans):
+        if not spans:
+            continue
+        if not any(_PLAIN_NUMBER_RE.match(cell.strip()) for cell in row if cell):
+            continue
+        for start, length in spans:
+            lo = max(0, start)
+            hi = min(width, start + length)
+            for col_idx in range(lo + 1, hi):
+                union(lo, col_idx)
+    components: dict[int, set[int]] = {}
+    for node in list(parent):
+        components.setdefault(find(node), set()).add(node)
+    groups = [
+        tuple(sorted(cols))
+        for cols in components.values()
+        if len(cols) > 1
+    ]
+    groups.sort()
+    return tuple(groups)
 
 
 def _extract_single_table(
@@ -229,15 +281,21 @@ def _extract_single_table(
 ) -> PaperTable | None:
     head_rows: list[list[str]] = []
     body_rows: list[list[str]] = []
+    body_spans: list[list[tuple[int, int]]] = []
 
-    def _consume_grid(grid_rows: list[tuple[list[str], bool]], *, force_head: bool = False) -> None:
-        for cells, all_th in grid_rows:
+    def _consume_grid(
+        grid_rows: list[tuple[list[str], bool, list[tuple[int, int]]]],
+        *,
+        force_head: bool = False,
+    ) -> None:
+        for cells, all_th, spans in grid_rows:
             if not any(cells):
                 continue
             if force_head or (not head_rows and not body_rows and all_th):
                 head_rows.append(cells)
             else:
                 body_rows.append(cells)
+                body_spans.append(spans)
 
     direct_trs: list[ET.Element] = []
     for child in table_el:
@@ -276,6 +334,10 @@ def _extract_single_table(
         headers = tuple(merged)
 
     rows = tuple(tuple(r) for r in body_rows)
+    width = max(
+        [len(headers)] + [len(r) for r in body_rows],
+        default=0,
+    )
     return PaperTable(
         table_id=table_id,
         source_file=source_file,
@@ -284,6 +346,7 @@ def _extract_single_table(
         rows=rows,
         caption=caption,
         surrounding_text=surrounding_text,
+        span_groups=_numeric_span_groups(body_rows, body_spans, width),
     )
 
 

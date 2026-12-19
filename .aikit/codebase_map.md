@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `41`
-- **Total Classes**: `52`
-- **Total Top-Level Functions**: `222`
-- **Total Class Methods**: `137`
-- **Total Source Lines**: `13032`
+- **Total Python Modules**: `43`
+- **Total Classes**: `56`
+- **Total Top-Level Functions**: `232`
+- **Total Class Methods**: `146`
+- **Total Source Lines**: `13667`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`41` module(s))
+- **Indexed**: python (`43` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -97,7 +97,7 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `304` lines
+**Size**: `322` lines
 
 **Functions:**
 - `def _is_index_header(name)`
@@ -132,7 +132,12 @@
 ### [`src/litmus/detectors/images.py`](src/litmus/detectors/images.py)
 > *Conservative duplicate-image and duplicated-block forensics using Pillow.*
 
-**Size**: `644` lines
+**Size**: `870` lines
+
+**Classes:**
+- `class _NccEngine` - *Reusable normalized cross-correlation engine for one search grid.*
+  - Method `.__init__(image)`
+  - Method `.map(template)`
 
 **Functions:**
 - `def _decode_image(data)`
@@ -144,12 +149,18 @@
 - `def _grid_array(image)`
 - `def _ncc_map(image, template)` - *Return normalized cross-correlation of a template over every valid position.*
 - `def _select_clone_tiles(grid, limit)` - *Pick high-variance tiles spread across spatial cells plus the strongest global tiles.*
-- `def _match_clone_tile(search_grid, template, *, source)` - *Find best template match; optionally exclude positions overlapping the source tile.*
-- `def _grid_patch_sha(grid, x, y)`
+- `def _tiled_clone_tiles(grid, limit)` - *Non-overlapping 32px tiling covering the whole grid; guarantees full image coverage.*
+- `def _resize_grid_patch(template, width, height)`
+- `def _match_clone_tile(search_grid, template, *, source, source_size, engine)` - *Find best template match; optionally exclude positions overlapping the source tile.*
+- `def _grid_patch_sha(grid, x, y, width, height)`
 - `def _validate_clone_candidate(ncc, mae, margin)`
+- `def _rects_overlap(ax, ay, aw, ah, bx, by, bw, bh)`
+- `def _within_rescaled_clone(image, grid)`
 - `def _within_shifted_clone(image, grid)`
+- `def _grid_spacing(image, grid)`
 - `def _grids_scale_compatible(a, b, grid_a, grid_b)`
-- `def _cross_shifted_clone(a, b, grid_a, grid_b)`
+- `def _resample_grid_to_spacing(grid, image, spacing_x, spacing_y)`
+- `def _cross_shifted_clone(a, b, grid_a, grid_b, *, scale_normalized, spacing_info)`
 - `def _cross_block_pairs(a, b)` - *Find identical block fingerprints shared between two different images.*
 - `def build_paper_image(*, image_id, source_file, source_sha256, data)` - *Decode image bytes into a deterministic fingerprint record.*
 - `def _pair_finding(a, b, *, code, tier, summary, proof, reported, location_suffix)`
@@ -197,7 +208,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `958` lines
+**Size**: `1023` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -267,7 +278,7 @@
 ### [`src/litmus/jats.py`](src/litmus/jats.py)
 > *JATS full-text XML parser for tables, bibliography citations, stat claims, and suppl links.*
 
-**Size**: `720` lines
+**Size**: `783` lines
 
 **Functions:**
 - `def _local_name(tag)`
@@ -278,7 +289,8 @@
 - `def _normalize_p_op(op)`
 - `def _parse_span(raw, *, max_span)`
 - `def _iter_cell_children(tr)`
-- `def _extract_section_rows(tr_elements)` - *Build a row grid for a sequence of <tr>, honoring rowspan and colspan.*
+- `def _extract_section_rows(tr_elements)` - *Build a row grid for <tr>, honoring rowspan/colspan and recording colspan ranges.*
+- `def _numeric_span_groups(body_rows, body_spans, width)` - *Union columns merged by a colspan cell in rows that contain numeric data.*
 - `def _extract_single_table(table_el, *, table_id, source_file, source_sha256, caption, surrounding_text)`
 - `def extract_jats_tables(xml_bytes, source_file, source_sha256)` - *Extract structured PaperTable records from JATS <table-wrap> elements.*
 - `def extract_table_grim_triples(table)` - *Extract explicit mean ± SD (or mean (SD)) triples from columns headed by an integer n.*
@@ -300,7 +312,7 @@
 ### [`src/litmus/models.py`](src/litmus/models.py)
 > *Core immutable domain models for Litmus forensic audits.*
 
-**Size**: `135` lines
+**Size**: `136` lines
 
 **Classes:**
 - `class ConfidenceTier` - *Strict confidence tiering for forensic findings.*
@@ -728,6 +740,39 @@
 **Functions:**
 - `def _make_positioned_pdf(rows)`
 - `def _grouped_table_pdf()`
+- `def _png_bytes(arr)`
+- `def _make_texture(height, width, seed)`
+- `def _paper()`
+
+---
+
+### [`tests/test_v13_duplicate_precision.py`](tests/test_v13_duplicate_precision.py)
+> *Offline tests for v13 duplicate precision guards: JATS colspan spans and wide tables.*
+
+**Size**: `123` lines
+
+**Classes:**
+- `class TestJatsSpanGroupGuard`
+  - Method `.test_body_colspan_groups_are_not_treated_as_duplicate_columns()`
+  - Method `.test_duplicate_columns_outside_a_colspan_group_still_detected()`
+- `class TestWideTableReviewGuard`
+  - Method `.test_wide_table_identical_columns_are_review_only()`
+  - Method `.test_narrow_table_identical_columns_stay_verified()`
+
+---
+
+### [`tests/test_v13_scaled_clones.py`](tests/test_v13_scaled_clones.py)
+> *Offline tests for v13: rescaled within-image clones and canvas-normalized cross-image clones.*
+
+**Size**: `139` lines
+
+**Classes:**
+- `class TestRescaledCloneDetection`
+  - Method `.test_within_image_rescaled_clone_detected_and_pack_verifies()`
+  - Method `.test_cross_image_different_canvas_scale_normalized_clone()`
+  - Method `.test_unrelated_textured_images_have_no_scaled_clone_findings()`
+
+**Functions:**
 - `def _png_bytes(arr)`
 - `def _make_texture(height, width, seed)`
 - `def _paper()`

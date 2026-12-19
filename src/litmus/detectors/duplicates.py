@@ -10,6 +10,7 @@ from litmus.models import ConfidenceTier, Finding, PaperTable, ParsedNumber
 from litmus.parse import extract_numeric_column, is_auxiliary_header, is_summary_label
 
 _TRIVIAL_VALUES = frozenset({Decimal("0"), Decimal("1"), Decimal("-1"), Decimal("100")})
+WIDE_TABLE_REVIEW_COLUMNS = 32
 _INDEX_HEADER_RE = re.compile(
     r"^(?:#|id|index|rank|s\.?\s*no\.?|serial(?:\s*(?:no\.?|number))?|no\.)$",
     re.IGNORECASE,
@@ -232,10 +233,17 @@ def _check_pair(
 
 def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
     """Compare all numeric columns within and across tables for copy-paste blocks."""
-    columns: list[tuple[str, str, str, str, tuple[ParsedNumber, ...], bool]] = []
-    for table in tables:
+    columns: list[
+        tuple[str, int, str, str, tuple[ParsedNumber, ...], bool, tuple[int, ...] | None]
+    ] = []
+    numeric_counts: dict[int, int] = {}
+    for table_index, table in enumerate(tables):
         if table.multi_block:
             continue
+        span_group_by_col: dict[int, tuple[int, ...]] = {}
+        for group in table.span_groups:
+            for col_idx in group:
+                span_group_by_col[col_idx] = group
         is_pdf = table.source_file.lower().endswith(".pdf")
         num_cols = max((len(r) for r in table.rows), default=0)
         for col_idx in range(num_cols):
@@ -258,34 +266,44 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
             columns.append(
                 (
                     f"{table.table_id}:{col_name}",
-                    table.table_id,
+                    table_index,
                     table.source_file.lower(),
                     table.sheet_name,
                     series,
                     generic_pdf_column,
+                    span_group_by_col.get(col_idx),
                 )
             )
+            numeric_counts[table_index] = numeric_counts.get(table_index, 0) + 1
 
     total_pairs = len(columns) * (len(columns) - 1) // 2
     findings: list[Finding] = []
     seen_cross: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
     for i in range(len(columns)):
         for j in range(i + 1, len(columns)):
-            loc_a, table_a, _file_a, _sheet_a, series_a, generic_pdf_a = columns[i]
-            loc_b, table_b, _file_b, _sheet_b, series_b, generic_pdf_b = columns[j]
+            loc_a, table_a, _file_a, _sheet_a, series_a, generic_pdf_a, span_a = columns[i]
+            loc_b, table_b, _file_b, _sheet_b, series_b, generic_pdf_b, span_b = columns[j]
+            if table_a == table_b and span_a is not None and span_a == span_b:
+                # Both columns were filled by the same colspan cell; not independent data.
+                continue
             if table_a != table_b and (generic_pdf_a or generic_pdf_b):
                 # PDF columns without recovered headers (col_1, col_2, ...) cannot be aligned
                 # across tables; shared prefixes are common in correlation matrices.
                 continue
+            wide_table = (
+                table_a == table_b
+                and numeric_counts.get(table_a, 0) > WIDE_TABLE_REVIEW_COLUMNS
+            )
             hit = _check_pair(
                 series_a,
                 series_b,
                 loc_a=loc_a,
                 loc_b=loc_b,
                 total_pairs=max(1, total_pairs),
-                # Cross-table/sheet/panel copies may be shared inputs or derived analysis views;
-                # only same-table exact duplicates are auto-verified.
-                force_review=(table_a != table_b),
+                # Cross-table/sheet/panel copies may be shared inputs or derived analysis
+                # views; wide feature matrices can contain redundant computed columns.
+                # Only narrow same-table exact duplicates are auto-verified.
+                force_review=(table_a != table_b) or wide_table,
             )
             if hit is None:
                 continue

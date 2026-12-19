@@ -17,7 +17,7 @@ MAX_BLOCK_SCAN_PIXELS = 16_000_000
 MAX_BLOCK_FINGERPRINTS = 60_000
 NEAR_DUP_MAX_DISTANCE = 2
 _BLOCK_DUPLICATE_MIN_PAIRS = 2
-CLONE_GRID_MAX_SIDE = 160
+CLONE_GRID_MAX_SIDE = 256
 CLONE_TILE = 32
 CLONE_TILE_STRIDE = 16
 CLONE_MIN_STD = 8.0
@@ -25,10 +25,18 @@ CLONE_MIN_NCC = 0.985
 CLONE_MAX_GRID_MAE = 5.0
 CLONE_PEAK_MARGIN = 0.01
 CLONE_PEAK_EXCLUDE = 3
-CLONE_WITHIN_MAX_TILES = 20
-CLONE_CROSS_MAX_TILES = 20
-CLONE_COVERAGE_CELLS = 4
+CLONE_WITHIN_MAX_TILES = 36
+CLONE_CROSS_MAX_TILES = 36
+CLONE_COVERAGE_CELLS = 6
 CLONE_PAIR_SCALE_TOLERANCE = 0.02
+CLONE_NORMALIZED_MIN_NCC = 0.96
+CLONE_NORMALIZED_MAX_MAE = 8.0
+CLONE_NORMALIZED_PEAK_MARGIN = 0.08
+CLONE_RESCALE_SCALES = (0.67, 0.75, 0.85, 1.2, 1.33, 1.5)
+CLONE_RESCALE_MIN_NCC = 0.97
+CLONE_RESCALE_MAX_MAE = 8.0
+CLONE_RESCALE_PEAK_MARGIN = 0.05
+CLONE_RESCALE_TILE_LIMIT = 64
 
 
 def _decode_image(data: bytes):
@@ -145,35 +153,55 @@ def _grid_array(image: PaperImage):
     ).astype(np.float32)
 
 
+class _NccEngine:
+    """Reusable normalized cross-correlation engine for one search grid."""
+
+    def __init__(self, image) -> None:
+        import numpy as np
+        from scipy import fft as sfft
+
+        self.image = image.astype(np.float64)
+        self.H, self.W = image.shape
+        fft_shape = (
+            sfft.next_fast_len(self.H + 64, real=True),
+            sfft.next_fast_len(self.W + 64, real=True),
+        )
+        self.fft_shape = fft_shape
+        self.image_fft = sfft.rfft2(self.image, s=self.fft_shape)
+        self.ii = np.zeros((self.H + 1, self.W + 1), dtype=np.float64)
+        self.ii[1:, 1:] = np.cumsum(np.cumsum(self.image, axis=0), axis=1)
+        self.ii2 = np.zeros((self.H + 1, self.W + 1), dtype=np.float64)
+        self.ii2[1:, 1:] = np.cumsum(np.cumsum(self.image * self.image, axis=0), axis=1)
+
+    def map(self, template):
+        import numpy as np
+        from scipy import fft as sfft
+
+        th, tw = template.shape
+        if th > self.H or tw > self.W or th <= 1 or tw <= 1:
+            return None
+        t = template.astype(np.float64)
+        t = t - t.mean()
+        t_std = float(np.sqrt(np.sum(t * t)))
+        if t_std < 1e-6:
+            return None
+        tf = sfft.rfft2(t[::-1, ::-1], s=self.fft_shape)
+        corr = sfft.irfft2(self.image_fft * tf, s=self.fft_shape)
+        corr = corr[th - 1 : self.H, tw - 1 : self.W]
+        n = th * tw
+        sum_i = self.ii[th:, tw:] - self.ii[:-th, tw:] - self.ii[th:, :-tw] + self.ii[:-th, :-tw]
+        sum_i2 = self.ii2[th:, tw:] - self.ii2[:-th, tw:] - self.ii2[th:, :-tw] + self.ii2[:-th, :-tw]
+        var = np.maximum(sum_i2 - (sum_i * sum_i) / n, 0.0)
+        denom = t_std * np.sqrt(var)
+        out = np.zeros_like(corr)
+        valid = denom > 1e-9
+        out[valid] = corr[valid] / denom[valid]
+        return out
+
+
 def _ncc_map(image, template):
     """Return normalized cross-correlation of a template over every valid position."""
-    import numpy as np
-    from scipy.signal import fftconvolve
-
-    th, tw = template.shape
-    H, W = image.shape
-    if th > H or tw > W or th <= 1 or tw <= 1:
-        return None
-    img = image.astype(np.float64)
-    t = template.astype(np.float64)
-    t = t - t.mean()
-    t_std = float(np.sqrt(np.sum(t * t)))
-    if t_std < 1e-6:
-        return None
-    corr = fftconvolve(img, t[::-1, ::-1], mode="valid")
-    n = th * tw
-    ii = np.zeros((H + 1, W + 1), dtype=np.float64)
-    ii[1:, 1:] = np.cumsum(np.cumsum(img, axis=0), axis=1)
-    ii2 = np.zeros((H + 1, W + 1), dtype=np.float64)
-    ii2[1:, 1:] = np.cumsum(np.cumsum(img * img, axis=0), axis=1)
-    sum_i = ii[th:, tw:] - ii[:-th, tw:] - ii[th:, :-tw] + ii[:-th, :-tw]
-    sum_i2 = ii2[th:, tw:] - ii2[:-th, tw:] - ii2[th:, :-tw] + ii2[:-th, :-tw]
-    var = np.maximum(sum_i2 - (sum_i * sum_i) / n, 0.0)
-    denom = t_std * np.sqrt(var)
-    out = np.zeros_like(corr)
-    valid = denom > 1e-9
-    out[valid] = corr[valid] / denom[valid]
-    return out
+    return _NccEngine(image).map(template)
 
 
 def _select_clone_tiles(grid, limit: int) -> list[tuple[int, int, float]]:
@@ -212,7 +240,32 @@ def _select_clone_tiles(grid, limit: int) -> list[tuple[int, int, float]]:
             selected.append(item)
             selected_positions.add((item[1], item[2]))
     selected.sort(key=lambda item: (-item[0], item[2], item[1]))
-    return [(x, y, std) for std, x, y in selected[:limit]]
+    return [(x, y, std) for std, x, y in selected]
+
+
+def _tiled_clone_tiles(grid, limit: int) -> list[tuple[int, int, float]]:
+    """Non-overlapping 32px tiling covering the whole grid; guarantees full image coverage."""
+    th = tw = CLONE_TILE
+    H, W = grid.shape
+    if H < th or W < tw:
+        return []
+    tiles: list[tuple[float, int, int]] = []
+    for y in range(0, H - th + 1, th):
+        for x in range(0, W - tw + 1, tw):
+            std = float(grid[y : y + th, x : x + tw].std())
+            if std >= CLONE_MIN_STD:
+                tiles.append((std, x, y))
+    tiles.sort(key=lambda item: (-item[0], item[2], item[1]))
+    return [(x, y, std) for std, x, y in tiles[:limit]]
+
+
+def _resize_grid_patch(template, width: int, height: int):
+    import numpy as np
+    from PIL import Image
+
+    img = Image.fromarray(template.clip(0, 255).astype("uint8"), mode="L")
+    resized = img.resize((width, height), Image.Resampling.BILINEAR)
+    return np.asarray(resized, dtype=np.float32)
 
 
 def _match_clone_tile(
@@ -220,33 +273,44 @@ def _match_clone_tile(
     template,
     *,
     source: tuple[int, int] | None,
+    source_size: tuple[int, int] | None = None,
+    engine: _NccEngine | None = None,
 ) -> tuple[int, int, float, float, float] | None:
     """Find best template match; optionally exclude positions overlapping the source tile."""
     import numpy as np
 
-    ncc = _ncc_map(search_grid, template)
-    if ncc is None:
+    candidates = engine.map(template) if engine is not None else _ncc_map(search_grid, template)
+    if candidates is None:
         return None
     th, tw = template.shape
-    oh, ow = ncc.shape
-    candidates = ncc.astype(np.float64)
+    oh, ow = candidates.shape
     if source is not None:
         tx, ty = source
-        yy, xx = np.mgrid[0:oh, 0:ow]
-        overlap = (np.abs(xx - tx) < tw) & (np.abs(yy - ty) < th)
-        candidates = np.where(overlap, -2.0, candidates)
+        stw, sth = source_size if source_size is not None else (tw, th)
+        y0 = max(0, ty - sth + 1)
+        y1 = min(oh, ty + sth)
+        x0 = max(0, tx - stw + 1)
+        x1 = min(ow, tx + stw)
+        if y0 < y1 and x0 < x1:
+            candidates[y0:y1, x0:x1] = -2.0
     flat = int(np.argmax(candidates))
     by, bx = divmod(flat, ow)
     best = float(candidates[by, bx])
     if best <= -1.0:
         return None
-    second_map = candidates.copy()
-    y0 = max(0, by - CLONE_PEAK_EXCLUDE)
-    y1 = min(oh, by + CLONE_PEAK_EXCLUDE + 1)
-    x0 = max(0, bx - CLONE_PEAK_EXCLUDE)
-    x1 = min(ow, bx + CLONE_PEAK_EXCLUDE + 1)
-    second_map[y0:y1, x0:x1] = -2.0
-    second = float(second_map.max()) if second_map.size else -2.0
+    ey = min(oh, by + CLONE_PEAK_EXCLUDE + 1)
+    bx0 = max(0, bx - CLONE_PEAK_EXCLUDE)
+    bx1 = min(ow, bx + CLONE_PEAK_EXCLUDE + 1)
+    by0 = max(0, by - CLONE_PEAK_EXCLUDE)
+    second = -2.0
+    if by0 > 0:
+        second = max(second, float(candidates[:by0, :].max()))
+    if ey < oh:
+        second = max(second, float(candidates[ey:, :].max()))
+    if bx0 > 0:
+        second = max(second, float(candidates[by0:ey, :bx0].max()))
+    if bx1 < ow:
+        second = max(second, float(candidates[by0:ey, bx1:].max()))
     if second <= -1.5:
         second = -1.0
     matched = search_grid[by : by + th, bx : bx + tw]
@@ -254,11 +318,10 @@ def _match_clone_tile(
     return bx, by, best, mae, best - second
 
 
-def _grid_patch_sha(grid, x: int, y: int) -> str:
+def _grid_patch_sha(grid, x: int, y: int, width: int = CLONE_TILE, height: int = CLONE_TILE) -> str:
     import numpy as np
 
-    th = tw = CLONE_TILE
-    patch = np.ascontiguousarray(grid[y : y + th, x : x + tw].astype(np.uint8))
+    patch = np.ascontiguousarray(grid[y : y + height, x : x + width].astype(np.uint8))
     return hashlib.blake2b(patch.tobytes(), digest_size=32).hexdigest()
 
 
@@ -272,12 +335,97 @@ def _validate_clone_candidate(
     )
 
 
+def _rects_overlap(
+    ax: int, ay: int, aw: int, ah: int, bx: int, by: int, bw: int, bh: int
+) -> bool:
+    return not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay)
+
+
+def _within_rescaled_clone(image: PaperImage, grid) -> Finding | None:
+    tiles = _tiled_clone_tiles(grid, CLONE_RESCALE_TILE_LIMIT)
+    engine = _NccEngine(grid)
+    best: tuple[float, float, float, int, int, int, int, int] | None = None
+    for scale in CLONE_RESCALE_SCALES:
+        match_side = max(8, round(CLONE_TILE * scale))
+        if match_side > grid.shape[0] or match_side > grid.shape[1]:
+            continue
+        for tx, ty, _std in tiles:
+            tile = grid[ty : ty + CLONE_TILE, tx : tx + CLONE_TILE]
+            resized = _resize_grid_patch(tile, match_side, match_side)
+            match = _match_clone_tile(
+                grid,
+                resized,
+                source=(tx, ty),
+                source_size=(CLONE_TILE, CLONE_TILE),
+                engine=engine,
+            )
+            if match is None:
+                continue
+            bx, by, ncc, mae, margin = match
+            if _rects_overlap(tx, ty, CLONE_TILE, CLONE_TILE, bx, by, match_side, match_side):
+                continue
+            if (
+                ncc < CLONE_RESCALE_MIN_NCC
+                or mae > CLONE_RESCALE_MAX_MAE
+                or margin < CLONE_RESCALE_PEAK_MARGIN
+            ):
+                continue
+            candidate = (ncc, -mae, margin, match_side, tx, ty, bx, by)
+            if best is None or candidate > best:
+                best = candidate
+    if best is None:
+        return None
+    ncc, neg_mae, margin, match_side, tx, ty, bx, by = best
+    mae = -neg_mae
+    tile_sha = _grid_patch_sha(grid, tx, ty)
+    match_sha = _grid_patch_sha(grid, bx, by, match_side, match_side)
+    return Finding(
+        detector="IMAGE_FORENSICS",
+        code="IMAGE_RESCALED_CLONE",
+        tier=ConfidenceTier.NEEDS_HUMAN_REVIEW,
+        summary=(
+            f"Image {image.image_id} contains a rescaled match: {CLONE_TILE}x{CLONE_TILE} tile at "
+            f"({tx},{ty}) resized to {match_side}x{match_side} correlates with ({bx},{by}) "
+            f"on the {image.grid_width}x{image.grid_height} analysis grid "
+            f"(NCC={ncc:.4f}, grid MAE={mae:.2f}, peak margin={margin:.4f})."
+        ),
+        location=f"{image.image_id}:rescaled",
+        log10_fp=None,
+        reported_values=(
+            f"({tx},{ty})->({bx},{by})",
+            f"scale={match_side / CLONE_TILE:.2f}",
+            f"NCC={ncc:.4f}",
+        ),
+        proof={
+            "image_sha256": image.source_sha256,
+            "pixel_sha256": image.pixel_sha256,
+            "grid_width": image.grid_width,
+            "grid_height": image.grid_height,
+            "grid_max_side": CLONE_GRID_MAX_SIDE,
+            "tile_size": CLONE_TILE,
+            "match_size": match_side,
+            "scale": round(match_side / CLONE_TILE, 4),
+            "tile_x": tx,
+            "tile_y": ty,
+            "match_x": bx,
+            "match_y": by,
+            "ncc": round(ncc, 5),
+            "grid_mae": round(mae, 4),
+            "peak_margin": round(margin, 5),
+            "tile_a_sha256": tile_sha,
+            "tile_b_sha256": match_sha,
+        },
+        public_eligible=False,
+    )
+
+
 def _within_shifted_clone(image: PaperImage, grid) -> Finding | None:
     tiles = _select_clone_tiles(grid, CLONE_WITHIN_MAX_TILES)
+    engine = _NccEngine(grid)
     best: tuple[float, float, float, int, int, int, int] | None = None
     for tx, ty, _std in tiles:
         template = grid[ty : ty + CLONE_TILE, tx : tx + CLONE_TILE]
-        match = _match_clone_tile(grid, template, source=(tx, ty))
+        match = _match_clone_tile(grid, template, source=(tx, ty), engine=engine)
         if match is None:
             continue
         bx, by, ncc, mae, margin = match
@@ -326,35 +474,72 @@ def _within_shifted_clone(image: PaperImage, grid) -> Finding | None:
     )
 
 
+def _grid_spacing(image: PaperImage, grid) -> tuple[float, float]:
+    return image.width / grid.shape[1], image.height / grid.shape[0]
+
+
 def _grids_scale_compatible(a: PaperImage, b: PaperImage, grid_a, grid_b) -> bool:
-    if grid_a.shape != grid_b.shape:
-        return False
-    sx_a = a.width / grid_a.shape[1]
-    sx_b = b.width / grid_b.shape[1]
-    sy_a = a.height / grid_a.shape[0]
-    sy_b = b.height / grid_b.shape[0]
+    sx_a, sy_a = _grid_spacing(a, grid_a)
+    sx_b, sy_b = _grid_spacing(b, grid_b)
     for left, right in ((sx_a, sx_b), (sy_a, sy_b)):
         if abs(left - right) > CLONE_PAIR_SCALE_TOLERANCE * max(left, right):
             return False
     return True
 
 
+def _resample_grid_to_spacing(
+    grid,
+    image: PaperImage,
+    spacing_x: float,
+    spacing_y: float,
+):
+    import numpy as np
+    from PIL import Image
+
+    target_w = max(1, round(image.width / spacing_x))
+    target_h = max(1, round(image.height / spacing_y))
+    if grid.shape == (target_h, target_w):
+        return grid
+    img = Image.fromarray(np.clip(grid, 0, 255).astype(np.uint8), mode="L")
+    out = img.resize((target_w, target_h), Image.Resampling.BILINEAR)
+    return np.asarray(out, dtype=np.float32)
+
+
 def _cross_shifted_clone(
-    a: PaperImage, b: PaperImage, grid_a, grid_b
+    a: PaperImage,
+    b: PaperImage,
+    grid_a,
+    grid_b,
+    *,
+    scale_normalized: bool = False,
+    spacing_info: dict[str, float] | None = None,
 ) -> Finding | None:
+    def _valid(ncc: float, mae: float, margin: float) -> bool:
+        if scale_normalized:
+            return (
+                ncc >= CLONE_NORMALIZED_MIN_NCC
+                and mae <= CLONE_NORMALIZED_MAX_MAE
+                and margin >= CLONE_NORMALIZED_PEAK_MARGIN
+            )
+        return _validate_clone_candidate(ncc, mae, margin)
+
     best: tuple[float, float, float, int, int, int, int, bool] | None = None
-    for template_image, search_image, template_grid, search_grid, forward in (
-        (a, b, grid_a, grid_b, True),
-        (b, a, grid_b, grid_a, False),
+    engine_a = _NccEngine(grid_a)
+    engine_b = _NccEngine(grid_b)
+    for template_grid, search_grid, search_engine, forward in (
+        (grid_a, grid_b, engine_b, True),
+        (grid_b, grid_a, engine_a, False),
     ):
         tiles = _select_clone_tiles(template_grid, CLONE_CROSS_MAX_TILES)
         for tx, ty, _std in tiles:
             template = template_grid[ty : ty + CLONE_TILE, tx : tx + CLONE_TILE]
-            match = _match_clone_tile(search_grid, template, source=None)
+            match = _match_clone_tile(
+                search_grid, template, source=None, engine=search_engine
+            )
             if match is None:
                 continue
             bx, by, ncc, mae, margin = match
-            if not _validate_clone_candidate(ncc, mae, margin):
+            if not _valid(ncc, mae, margin):
                 continue
             candidate = (ncc, -mae, margin, tx, ty, bx, by, forward)
             if best is None or candidate > best:
@@ -369,44 +554,55 @@ def _cross_shifted_clone(
     else:
         tile_sha = _grid_patch_sha(grid_b, tx, ty)
         match_sha = _grid_patch_sha(grid_a, bx, by)
+    grid_a_w, grid_a_h = grid_a.shape[1], grid_a.shape[0]
+    grid_b_w, grid_b_h = grid_b.shape[1], grid_b.shape[0]
+    proof: dict[str, object] = {
+        "image_a_name": a.image_id,
+        "image_b_name": b.image_id,
+        "image_a_sha256": a.source_sha256,
+        "image_b_sha256": b.source_sha256,
+        "width": a.width,
+        "height": a.height,
+        "width_b": b.width,
+        "height_b": b.height,
+        "grid_width": grid_a_w,
+        "grid_height": grid_a_h,
+        "grid_a_width": grid_a_w,
+        "grid_a_height": grid_a_h,
+        "grid_b_width": grid_b_w,
+        "grid_b_height": grid_b_h,
+        "grid_max_side": CLONE_GRID_MAX_SIDE,
+        "tile_size": CLONE_TILE,
+        "tile_x": tx,
+        "tile_y": ty,
+        "match_x": bx,
+        "match_y": by,
+        "tile_side": "a" if forward else "b",
+        "scale_normalized": scale_normalized,
+        "ncc": round(ncc, 5),
+        "grid_mae": round(mae, 4),
+        "peak_margin": round(margin, 5),
+        "tile_a_sha256": tile_sha,
+        "tile_b_sha256": match_sha,
+    }
+    if scale_normalized and spacing_info:
+        proof.update(spacing_info)
+    scale_note = " after canvas pixel-scale normalization" if scale_normalized else ""
     return _pair_finding(
         a,
         b,
         code="IMAGE_SHIFTED_CLONE",
         tier=ConfidenceTier.NEEDS_HUMAN_REVIEW,
         summary=(
-            f"Supplementary images {a.image_id} and {b.image_id} share an offset-shifted match: "
-            f"decoded {CLONE_TILE}x{CLONE_TILE} tile at ({tx},{ty}) in "
+            f"Supplementary images {a.image_id} and {b.image_id} share an offset-shifted match"
+            f"{scale_note}: decoded {CLONE_TILE}x{CLONE_TILE} tile at ({tx},{ty}) in "
             f"{a.image_id if forward else b.image_id} correlates with ({bx},{by}) in "
             f"{b.image_id if forward else a.image_id} "
             f"(NCC={ncc:.4f}, grid MAE={mae:.2f}, peak margin={margin:.4f})."
         ),
-        proof={
-            "image_a_name": a.image_id,
-            "image_b_name": b.image_id,
-            "image_a_sha256": a.source_sha256,
-            "image_b_sha256": b.source_sha256,
-            "width": a.width,
-            "height": a.height,
-            "width_b": b.width,
-            "height_b": b.height,
-            "grid_width": a.grid_width,
-            "grid_height": a.grid_height,
-            "grid_max_side": CLONE_GRID_MAX_SIDE,
-            "tile_size": CLONE_TILE,
-            "tile_x": tx,
-            "tile_y": ty,
-            "match_x": bx,
-            "match_y": by,
-            "tile_side": "a" if forward else "b",
-            "ncc": round(ncc, 5),
-            "grid_mae": round(mae, 4),
-            "peak_margin": round(margin, 5),
-            "tile_a_sha256": tile_sha,
-            "tile_b_sha256": match_sha,
-        },
+        proof=proof,
         reported=(f"({tx},{ty})=({bx},{by})", f"NCC={ncc:.4f}", f"MAE={mae:.2f}"),
-        location_suffix=":shifted",
+        location_suffix=":normalized" if scale_normalized else ":shifted",
     )
 
 
@@ -601,11 +797,37 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
             a, b = images[i], images[j]
             if a.image_id == b.image_id:
                 continue
-            if grids[i] is None or grids[j] is None:
+            grid_i, grid_j = grids[i], grids[j]
+            if grid_i is None or grid_j is None:
                 continue
-            if not _grids_scale_compatible(a, b, grids[i], grids[j]):
-                continue
-            shifted = _cross_shifted_clone(a, b, grids[i], grids[j])
+            if _grids_scale_compatible(a, b, grid_i, grid_j):
+                shifted = _cross_shifted_clone(a, b, grid_i, grid_j)
+            else:
+                sx_a, sy_a = _grid_spacing(a, grid_i)
+                sx_b, sy_b = _grid_spacing(b, grid_j)
+                target_sx = max(sx_a, sx_b)
+                target_sy = max(sy_a, sy_b)
+                grid_a_norm = _resample_grid_to_spacing(grid_i, a, target_sx, target_sy)
+                grid_b_norm = _resample_grid_to_spacing(grid_j, b, target_sx, target_sy)
+                if min(
+                    grid_a_norm.shape[0],
+                    grid_a_norm.shape[1],
+                    grid_b_norm.shape[0],
+                    grid_b_norm.shape[1],
+                ) < CLONE_TILE:
+                    continue
+                shifted = _cross_shifted_clone(
+                    a,
+                    b,
+                    grid_a_norm,
+                    grid_b_norm,
+                    scale_normalized=True,
+                    spacing_info={
+                        "grid_spacing_a": round(max(sx_a, sy_a), 4),
+                        "grid_spacing_b": round(max(sx_b, sy_b), 4),
+                        "grid_spacing_target": round(max(target_sx, target_sy), 4),
+                    },
+                )
             if shifted is not None:
                 findings.append(shifted)
     for idx, image in enumerate(images):
@@ -641,4 +863,8 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
         shifted_within = _within_shifted_clone(image, grid)
         if shifted_within is not None:
             findings.append(shifted_within)
+            continue
+        rescaled_within = _within_rescaled_clone(image, grid)
+        if rescaled_within is not None:
+            findings.append(rescaled_within)
     return findings

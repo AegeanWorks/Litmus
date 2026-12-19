@@ -113,16 +113,25 @@ GRIM + GRIMMER count as one class).
   so shifted duplicate regions become `IMAGE_BLOCK_DUPLICATE` review findings, and two non-identical
   images sharing >=3 identical block fingerprints become `IMAGE_CROSS_BLOCK_DUPLICATE` review
   findings. Offset-shifted clones at non-stride pixel offsets are caught separately: a bounded
-  <=160px grayscale grid is searched with FFT normalized cross-correlation over spatially spread
-  high-variance tiles (threshold NCC >= 0.985, grid MAE <= 5.0, peak margin >= 0.01), producing
-  `IMAGE_SHIFTED_CLONE` review findings within an image and across same-scale image pairs. Default
-  off to avoid downloading large figure files.
-- **Cross-sheet duplicates:** identical/offset/affine numeric columns across different worksheets of
-  the same `.xlsx` workbook now surface as `NEEDS_HUMAN_REVIEW` (never auto-verified), deduplicated so
+  <=256px grayscale grid is searched with a reusable FFT normalized cross-correlation engine over
+  spatially spread high-variance tiles (threshold NCC >= 0.985, grid MAE <= 5.0, peak margin >=
+  0.01), producing `IMAGE_SHIFTED_CLONE` review findings within an image. Cross-image pairs are
+  compared directly when their grid pixel scales agree; otherwise both analysis grids are resampled
+  to a common spacing and matched at relaxed review thresholds (NCC >= 0.96, grid MAE <= 8.0, peak
+  margin >= 0.08, tagged `scale_normalized` with `:normalized` locations). Within-image rescaled
+  copies are searched over a non-overlapping full-grid 32px tiling at scales 0.67-1.5 with strict
+  thresholds (NCC >= 0.97, grid MAE <= 8.0, peak margin >= 0.05), producing `IMAGE_RESCALED_CLONE`
+  review findings. Default off to avoid downloading large figure files.
+- **Duplicate precision guards:** identical/offset/affine numeric columns across different worksheets
+  of the same `.xlsx` workbook surface as `NEEDS_HUMAN_REVIEW` (never auto-verified), deduplicated so
   one shared series reported on many sheets produces one finding instead of every pairwise
-  combination. Cross-table comparisons involving PDF tables that still have generic `col_*` headers
-  are skipped because shared correlation-matrix prefixes cannot be column-aligned across documents;
-  same-table comparisons and PDF tables with recovered headers still compare normally.
+  combination. JATS tables record body `colspan` span groups so columns filled by one merged cell are
+  not compared as independent duplicate columns. Wide tables with more than 32 numeric columns treat
+  all duplicate findings as `NEEDS_HUMAN_REVIEW` because feature matrices (e.g. k-mer/vector tables)
+  can contain redundant computed columns. Cross-table comparisons involving PDF tables that still
+  have generic `col_*` headers are skipped because shared correlation-matrix prefixes cannot be
+  column-aligned across documents; same-table comparisons and PDF tables with recovered headers
+  still compare normally.
 
 Example `jobs.json`:
 ```json
@@ -170,7 +179,7 @@ litmus/
 │       ├── parse.py          <- Exact-Decimal parser, summary/auxiliary guards & CSV/TSV/XLSX/XLS/DOCX/PDF loader (panel-splitting, layout PDF runs + grouped headers)
 │       ├── context.py        <- Mandatory text-context disclosure/allocation/toy guard
 │       ├── ingest.py         <- Thread-safe SHA-256 cache (in-flight dedupe + host throttle), Europe PMC, Crossref, OpenAlex, direct PLOS/Springer tables/PDFs/images
-│       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table, citation, and stat-claim extractor
+│       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table (with span groups), citation, and stat-claim extractor
 │       ├── sweep_state.py    <- Append-only JSONL sweep checkpoint (query/source keyed) and progress event helpers
 │       ├── sweep_executor.py <- Thread/process worker execution with checkpoint resume, deterministic order, progress events
 │       ├── sweep.py          <- Fixed-window discovery -> retraction gate -> JATS/supplements/images -> corroboration -> packs & batch engine
@@ -181,7 +190,7 @@ litmus/
 │       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx/PDF guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   ├── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
-│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping block & NCC offset-shifted clones
+│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping block, NCC offset-shifted & rescaled clones
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
