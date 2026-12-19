@@ -1,68 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797690750.26939,
-    "completed_head": "eda4a7381c8dcb72c1084b0414657316b9809871",
-    "completed_tree": "2244c32501bfb6b13425e06948dbeea97b9f899f",
+    "completed_at": 1797691322.51054,
+    "completed_head": "f2c7ed9be7c9afd2868555c28ff122e85eae5ff9",
+    "completed_tree": "aa6d1e86cba605795cf3b5c8962088869e039b44",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797697822.93979,
+    "lease_until": 1797698449.4719,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T24-litmus-v24-verify-all",
-    "updated_at": 1797690622.93979
+    "task_id": "T25-litmus-v25-thread-queue",
+    "updated_at": 1797691249.4719
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] v18 delivered: append-only audit verdict history ledger with litmus history CLI, --history flags on audit-table/audit-image, fail-closed corrupt-ledger handling; 6/6 AIKit gates passed, 145/145 tests; README/ADR-016 updated",
-      "files_affected": [],
-      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T18-litmus-v18-history",
-      "timestamp": 1797685984.05734,
-      "timestamp_str": "2026-12-19 16:13:04"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T18-litmus-v18-history' completed successfully.",
-      "head": "272f52f1f571faa359e16f8bfbfa2f1a63eb0127",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T18-litmus-v18-history",
-      "timestamp": 1797686055.47705,
-      "timestamp_str": "2026-12-19 16:14:15"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Record sweep findings into history ledger: finding_id/pack in sweep results, record_sweep_history, --history flag, v19 tests, README/ADR-017; [2/2] Pass 148-test suite + 6/6 gates, commit and push",
-      "files_affected": [],
-      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
-      "impact_assessment": {
-        "benefits": "Sweeps feed the same history ledger as local audits with stable finding ids and pack names",
-        "mitigation": "3 new tests for audited/retracted filtering, empty history and CLI flag; 148 tests green; 6/6 gates",
-        "risks": "contract: sweep summary gains journal/year/finding_id/pack and history_entries; new history_path param; dependency: none new; concurrency: history written once after all workers finish; state: append+fsync JSONL",
-        "why": "ADR-016 follow-up: multi-paper sweeps did not persist findings into the verdict history ledger"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "dc45ab61c638bd2430205cc8473503917d98df6893fa7e80c26863e6087e3366",
-      "status": "in_progress",
-      "task_id": "T19-litmus-v19-sweep-history",
-      "timestamp": 1797686599.88377,
-      "timestamp_str": "2026-12-19 16:23:19"
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -337,6 +288,55 @@
       "task_id": "T24-litmus-v24-verify-all",
       "timestamp": 1797690750.26939,
       "timestamp_str": "2026-12-19 17:32:30"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add thread-queue listing for draft/approved X threads (xthreads.list_thread_queue, CLI thread-queue, inventory, v25 tests, README/ADR-023); [2/2] Pass 173-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "impact_assessment": {
+        "benefits": "One command lists pending drafts or approved threads across packs with status counts",
+        "mitigation": "4 new tests for queue listing, filters, bad inputs and CLI; 173 tests green; 6/6 gates",
+        "risks": "contract: new thread-queue subcommand and list_thread_queue helper; dependency: none new; concurrency: read-only; state: existing thread.status.json format",
+        "why": "Editors had no corpus-wide view of the human-approval X thread queue"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "a2936e58fbe9a4390c179a81c08d980fc3d5b85fb0d527fd808d5d66e38875e2",
+      "status": "in_progress",
+      "task_id": "T25-litmus-v25-thread-queue",
+      "timestamp": 1797691248.89696,
+      "timestamp_str": "2026-12-19 17:40:48"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v25 delivered: thread-queue recursively lists draft/approved X threads with --status filter and JSON report; 173/173 tests, README/ADR-023 updated",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T25-litmus-v25-thread-queue",
+      "timestamp": 1797691249.4719,
+      "timestamp_str": "2026-12-19 17:40:49"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T25-litmus-v25-thread-queue' completed successfully.",
+      "head": "f2c7ed9be7c9afd2868555c28ff122e85eae5ff9",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T25-litmus-v25-thread-queue",
+      "timestamp": 1797691322.51054,
+      "timestamp_str": "2026-12-19 17:42:02"
     }
   ],
   "version": 1
