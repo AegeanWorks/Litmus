@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `57`
-- **Total Classes**: `70`
-- **Total Top-Level Functions**: `283`
-- **Total Class Methods**: `198`
-- **Total Source Lines**: `16980`
+- **Total Python Modules**: `58`
+- **Total Classes**: `71`
+- **Total Top-Level Functions**: `285`
+- **Total Class Methods**: `202`
+- **Total Source Lines**: `17107`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`57` module(s))
+- **Indexed**: python (`58` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -1044,6 +1044,24 @@
 **Functions:**
 - `def _table()`
 - `def _paper()`
+
+---
+
+### [`tests/test_v26_thread_export.py`](tests/test_v26_thread_export.py)
+> *Offline tests for v26: thread export bundle.*
+
+**Size**: `127` lines
+
+**Classes:**
+- `class TestThreadExport`
+  - Method `.test_exports_only_requested_status_and_renders_markdown()`
+  - Method `.test_skips_packs_whose_post_hashes_were_tampered()`
+  - Method `.test_export_missing_root_fails_closed()`
+  - Method `.test_cli_thread_export_writes_bundle_and_errors()`
+
+**Functions:**
+- `def _table()`
+- `def _make_pack(root, doi)`
 
 ---
 
