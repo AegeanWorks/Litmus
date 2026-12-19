@@ -21,6 +21,9 @@ python -m unittest discover -s tests
 # Audit a supplementary CSV/TSV/XLSX/XLS/DOCX/PDF table and emit reproducible evidence packs + PNG card + X thread draft
 PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/example --title "Paper Title" --journal "Nature" --year 2026 --render-card
 
+# Audit one or more supplementary images for duplicated or cloned regions and emit verifiable packs
+PYTHONPATH=src python -m litmus.cli audit-image supp_fig1.png supp_fig2.png --doi 10.1038/example --title "Paper Title" --journal "Nature" --year 2026 --render-card
+
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
@@ -209,7 +212,7 @@ litmus/
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
-│       └── cli.py            <- Fast lazy-import CLI (audit-table, verify, thread-approve, check-doi, sweep, batch)
+│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, verify, thread-approve, check-doi, sweep, batch)
 ├── tests/                    <- Offline unit & end-to-end tests
 ├── demo.py                   <- AI-compat scripted drive (WORLD-DELTA lines)
 ├── inventory.py              <- AI-compat control inventory

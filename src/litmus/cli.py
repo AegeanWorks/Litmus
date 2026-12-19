@@ -70,6 +70,76 @@ def _cmd_audit_table(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_audit_image(args: argparse.Namespace) -> int:
+    import hashlib
+
+    from litmus.detectors.images import build_paper_image, detect_image_anomalies
+    from litmus.evidence import write_evidence_pack
+    from litmus.models import PaperDocument
+    from litmus.render import render_evidence_card
+    from litmus.xthreads import draft_thread_for_pack
+
+    images = []
+    for raw_path in args.paths:
+        image_path = Path(raw_path)
+        if not image_path.exists():
+            print(
+                f"Error: file not found: {image_path}\n"
+                "Why: audit-image requires existing image files (.png, .jpg, .tif, .bmp, .gif).\n"
+                "Fix: Pass valid paths to supplementary image files.",
+                file=sys.stderr,
+            )
+            return 2
+        data = image_path.read_bytes()
+        try:
+            images.append(
+                build_paper_image(
+                    image_id=image_path.name,
+                    source_file=str(image_path),
+                    source_sha256=hashlib.sha256(data).hexdigest(),
+                    data=data,
+                )
+            )
+        except ValueError as exc:
+            print(
+                f"Error: unsupported image {image_path}: {exc}\n"
+                "Why: the file could not be decoded as a supported image.\n"
+                "Fix: Convert the file to PNG, JPEG, TIFF, BMP or GIF and retry.",
+                file=sys.stderr,
+            )
+            return 2
+
+    paper = PaperDocument(
+        doi=args.doi,
+        title=args.title,
+        journal=args.journal or "",
+        year=args.year,
+    )
+    findings = detect_image_anomalies(tuple(images))
+
+    out_root = Path(args.out)
+    packs: list[str] = []
+    for finding in findings:
+        pack_dir = write_evidence_pack(out_root, paper, finding)
+        draft_thread_for_pack(pack_dir)
+        if args.render_card:
+            render_evidence_card(pack_dir)
+        packs.append(str(pack_dir))
+
+    print(
+        json.dumps(
+            {
+                "doi": paper.doi,
+                "images_count": len(images),
+                "findings_count": len(findings),
+                "packs": packs,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     from litmus.evidence import verify_evidence_pack
 
@@ -292,6 +362,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
     )
     p_audit.set_defaults(func=_cmd_audit_table)
+
+    p_image = sub.add_parser(
+        "audit-image",
+        help="Audit one or more supplementary images for duplicate/cloned regions.",
+    )
+    p_image.add_argument("paths", nargs="+", help="Paths to image files to compare")
+    p_image.add_argument("--doi", required=True, help="Paper DOI")
+    p_image.add_argument("--title", required=True, help="Paper title")
+    p_image.add_argument("--journal", default="", help="Journal name")
+    p_image.add_argument("--year", type=int, default=None, help="Publication year")
+    p_image.add_argument("--out", default="findings", help="Output directory for evidence packs")
+    p_image.add_argument(
+        "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
+    )
+    p_image.set_defaults(func=_cmd_audit_image)
 
     p_verify = sub.add_parser("verify", help="Verify an evidence pack offline via reproduce.py.")
     p_verify.add_argument("pack_dir", help="Path to an evidence pack directory")

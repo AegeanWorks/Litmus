@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `46`
-- **Total Classes**: `59`
-- **Total Top-Level Functions**: `246`
-- **Total Class Methods**: `157`
-- **Total Source Lines**: `14632`
+- **Total Python Modules**: `47`
+- **Total Classes**: `60`
+- **Total Top-Level Functions**: `249`
+- **Total Class Methods**: `160`
+- **Total Source Lines**: `14844`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`46` module(s))
+- **Indexed**: python (`47` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -34,7 +34,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `10` lines
+**Size**: `11` lines
 
 ---
 
@@ -48,11 +48,12 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `486` lines
+**Size**: `571` lines
 
 **Functions:**
 - `def _configure_stdio()`
 - `def _cmd_audit_table(args)`
+- `def _cmd_audit_image(args)`
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`
@@ -838,6 +839,23 @@
 - `def _make_texture(height, width, seed)`
 - `def _rotate_region(region, angle)`
 - `def _paper()`
+
+---
+
+### [`tests/test_v17_audit_image.py`](tests/test_v17_audit_image.py)
+> *Offline tests for v17: standalone audit-image CLI command.*
+
+**Size**: `126` lines
+
+**Classes:**
+- `class TestAuditImageCli`
+  - Method `.test_audit_image_detects_clone_and_pack_verifies()`
+  - Method `.test_audit_image_missing_file_returns_usage_error()`
+  - Method `.test_audit_image_unrelated_images_have_no_findings()`
+
+**Functions:**
+- `def _texture(height, width, seed)`
+- `def _write_png(path, arr)`
 
 ---
 

@@ -2,6 +2,7 @@
 """Project-owned UI inventory: one `kind|name|locator` line per control."""
 if __name__ == "__main__":
     print("cli|audit-table|litmus.cli:main")
+    print("cli|audit-image|litmus.cli:main")
     print("cli|verify|litmus.cli:main")
     print("cli|thread-approve|litmus.cli:main")
     print("cli|check-doi|litmus.cli:main")

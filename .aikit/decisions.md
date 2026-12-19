@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-14 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+15 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
 - **ledger** (1): 6
 - **license** (1): 13
-- **other** (9): 2, 4, 5, 7, 9, 10, 11, 12, 14
+- **other** (10): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -125,3 +125,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-012 left arbitrary affine warps out of scope. A figure panel tilted by a few degrees (for example 5-10 degrees) evades the dihedral orientation scan, the exact block scanner, the shifted/rescaled scans and the cross-block fingerprint comparison.
 - **Decision**: In `detectors/images.py`, add a small-angle rotation scan over the full-grid 32px tiling (`CLONE_AFFINE_TILE_LIMIT = 64` within-image, `CLONE_CROSS_AFFINE_TILES = 48` cross-image). For each tile, rotate a 26x26 central crop by `CLONE_AFFINE_ANGLES = (-10, -5, 5, 10)` degrees with bicubic resampling and match it with the reusable `_NccEngine` (`_affine_variants`, `_within_affine_clone`, `_cross_affine_clone`). Within-image matches reject overlapping source/match rectangles; both within and cross require NCC >= 0.95, grid MAE <= 8.0 and peak margin >= 0.05, emit review-only `IMAGE_AFFINE_CLONE` findings with `:affine` locations and `transform = rot+n deg` / `rot-n deg` names, and run only when no earlier clone finding fired for that image or pair. `evidence.py` adds fail-closed `reproduce.py` verification validating the angle allowlist, metric bounds, hashes, cross-image identity and coordinate bounds, and disjoint within-image rectangles.
 - **Consequences**: Panels rotated by up to about 12 degrees surface as offline-verifiable review findings while unrelated textures remain silent (noise NCC ceiling ~0.90). 4 new v16 tests bring the suite to 137 tests. Cost: affine scanning adds about 1-2s per textured image; large perspective/shear warps remain out of scope.
+
+### ADR-015: Standalone `litmus audit-image` CLI command
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: Image forensics was only reachable through `litmus sweep --check-images`, which requires network discovery and a full paper record. Users with local supplementary figures had no way to run the image detectors, emit verifiable Evidence Packs, or draft threads directly, unlike the existing `audit-table` command.
+- **Decision**: Add a `litmus audit-image <paths...> --doi --title [--journal --year --out --render-card]` subcommand in `cli.py`. It reads each image file, builds deterministic `PaperImage` records with SHA-256 file hashes, runs `detect_image_anomalies` across the whole set (enabling cross-image byte/pixel/dHash/block/shifted/orientation/affine comparisons), writes an Evidence Pack and thread draft for every finding, optionally renders the PNG card, and prints a JSON summary with `images_count`, `findings_count`, and `packs`. Missing or undecodable files return usage exit code 2 with `Why:`/`Fix:` guidance. Register the command in `inventory.py` and document it in the README quick usage.
+- **Consequences**: Local image audits are one command and their packs verify offline like sweep-generated packs. 3 new v17 tests cover a rotated-clone audit with offline pack verification, a missing-file usage error, and unrelated images producing no findings; suite is 140 tests. Remaining future work: recurring scheduled corpus audits and persistent audit verdict history.
