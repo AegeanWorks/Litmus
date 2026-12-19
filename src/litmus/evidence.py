@@ -783,6 +783,68 @@ def _verify_image(code: str, proof: dict) -> bool:
         sha = str(proof.get("image_sha256", ""))
         pixel = str(proof.get("pixel_sha256", ""))
         return len(sha) == 64 and len(pixel) == 64
+    if code == "IMAGE_ORIENTATION_CLONE":
+        a_w = int(proof.get("grid_a_width", proof.get("grid_width", 0)))
+        a_h = int(proof.get("grid_a_height", proof.get("grid_height", 0)))
+        b_w = int(proof.get("grid_b_width", proof.get("grid_width", 0)))
+        b_h = int(proof.get("grid_b_height", proof.get("grid_height", 0)))
+        tile = int(proof.get("tile_size", 0))
+        if tile < 8 or a_w < tile or a_h < tile or b_w < tile or b_h < tile:
+            return False
+        try:
+            tx = int(proof["tile_x"])
+            ty = int(proof["tile_y"])
+            mx = int(proof["match_x"])
+            my = int(proof["match_y"])
+            ncc = float(proof["ncc"])
+            mae = float(proof["grid_mae"])
+            margin = float(proof["peak_margin"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        transform = str(proof.get("transform", ""))
+        if transform not in {
+            "fliplr",
+            "flipud",
+            "rot90",
+            "rot180",
+            "rot270",
+            "transpose",
+            "antitranspose",
+        }:
+            return False
+        if not (0.95 <= ncc <= 1.0001) or mae < 0.0 or mae > 8.0 or margin < 0.01:
+            return False
+        for key in ("tile_a_sha256", "tile_b_sha256"):
+            value = str(proof.get(key, ""))
+            if len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value.lower()):
+                return False
+        name_a = str(proof.get("image_a_name", ""))
+        name_b = str(proof.get("image_b_name", ""))
+        if name_a and name_b:
+            sha_a = str(proof.get("image_a_sha256", ""))
+            sha_b = str(proof.get("image_b_sha256", ""))
+            if len(sha_a) != 64 or len(sha_b) != 64 or sha_a == sha_b or name_a == name_b:
+                return False
+            return (
+                0 <= tx <= a_w - tile
+                and 0 <= ty <= a_h - tile
+                and 0 <= mx <= b_w - tile
+                and 0 <= my <= b_h - tile
+            )
+        if not (0 <= tx <= a_w - tile and 0 <= ty <= a_h - tile):
+            return False
+        if not (0 <= mx <= a_w - tile and 0 <= my <= a_h - tile):
+            return False
+        sha = str(proof.get("image_sha256", ""))
+        pixel = str(proof.get("pixel_sha256", ""))
+        if len(sha) != 64 or len(pixel) != 64:
+            return False
+        return (
+            tx + tile <= mx
+            or mx + tile <= tx
+            or ty + tile <= my
+            or my + tile <= ty
+        )
     if code == "IMAGE_CROSS_BLOCK_DUPLICATE":
         pa = str(proof.get("image_a_sha256", ""))
         pb = str(proof.get("image_b_sha256", ""))
@@ -847,6 +909,7 @@ def main() -> int:
         "IMAGE_CROSS_BLOCK_DUPLICATE",
         "IMAGE_SHIFTED_CLONE",
         "IMAGE_RESCALED_CLONE",
+        "IMAGE_ORIENTATION_CLONE",
     ):
         verified = _verify_image(CODE, proof)
     elif DETECTOR == "CITATIONS" and CODE in ("RETRACTED_CITED", "RETRACTED_CITED_IN_META_STUDY"):

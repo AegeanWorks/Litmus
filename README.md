@@ -121,7 +121,11 @@ GRIM + GRIMMER count as one class).
   margin >= 0.08, tagged `scale_normalized` with `:normalized` locations). Within-image rescaled
   copies are searched over a non-overlapping full-grid 32px tiling at scales 0.67-1.5 with strict
   thresholds (NCC >= 0.97, grid MAE <= 8.0, peak margin >= 0.05), producing `IMAGE_RESCALED_CLONE`
-  review findings. Default off to avoid downloading large figure files.
+  review findings. Flipped or rotated copies are searched over the seven non-identity dihedral
+  transforms of each high-variance tile: within-image matches require NCC >= 0.985, grid MAE <= 5.0
+  and peak margin >= 0.02 (disjoint source/match), while cross-image matches use NCC >= 0.96,
+  grid MAE <= 8.0 and peak margin >= 0.05; both emit `IMAGE_ORIENTATION_CLONE` review findings.
+  Default off to avoid downloading large figure files.
 - **Duplicate precision guards:** identical/offset/affine numeric columns across different worksheets
   of the same `.xlsx` workbook surface as `NEEDS_HUMAN_REVIEW` (never auto-verified), deduplicated so
   one shared series reported on many sheets produces one finding instead of every pairwise
@@ -167,8 +171,8 @@ litmus/
 ├── .gitattributes            <- LF line endings on every platform
 ├── .gitignore                <- transient AIKit state excluded
 ├── ASSETS.md                 <- Asset/data manifest: what the license covers
-├── COMMERCIAL.md             <- Commercial licensing terms
-├── LICENSE                   <- Aegean Science License 1.1 (ASL-1.1)
+├── COMMERCIAL.md             <- Licensing note: MIT, no separate commercial license
+├── LICENSE                   <- MIT License
 ├── LICENSES/                 <- REUSE license texts
 ├── REUSE.toml                <- Machine-readable SPDX metadata
 ├── README.md                 <- Project overview and quick reference
@@ -193,7 +197,7 @@ litmus/
 │       │   ├── duplicates.py <- Copy-paste numeric block detector (IDENT/OFFSET/AFFINE) with index/error/axis/constant/grid/xlsx/PDF guards
 │       │   ├── statcheck.py  <- Rounding-aware p-value recalculation, scientific notation & impossible domain values
 │       │   ├── citations.py  <- Retracted ("zombie") and unverifiable ("ghost") citation checks + metascience guard
-│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping block, NCC offset-shifted & rescaled clones
+│       │   └── images.py     <- Duplicate image bytes/pixels, dHash near-duplicates, overlapping block, NCC offset-shifted, rescaled & orientation clones
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
@@ -206,4 +210,4 @@ litmus/
 
 ## 📜 License
 
-Free for non-commercial research and teaching under the Aegean Science License 1.1 (ASL-1.1); see [LICENSE](LICENSE). It allows publication, reproducibility sharing, text/data mining and non-commercial ML training. Commercial or industry-sponsored use needs the Aegean Commercial License 1.0 (ACL-1.0); see [COMMERCIAL.md](COMMERCIAL.md).
+Litmus is released under the [MIT License](LICENSE). Personal, academic and commercial use are identical and free; [COMMERCIAL.md](COMMERCIAL.md) records that no separate commercial license exists. The license grants permission, not a truth claim: review-tier findings and drafts are not accusations.

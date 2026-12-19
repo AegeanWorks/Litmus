@@ -16,13 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-11 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+13 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
 - **ledger** (1): 6
-- **other** (7): 2, 4, 5, 7, 9, 10, 11
+- **license** (1): 13
+- **other** (8): 2, 4, 5, 7, 9, 10, 11, 12
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -103,3 +104,17 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-010 left "collapse very large cross-table identical-column floods into table-pair summaries" as a follow-up. A PLOS One 2023-2024 cache replay after the wide-table guard still emitted 302 review findings, mostly 267 column-pair findings where two copies of the same k-mer vector workbook (`10.1371/journal.pone.0306608`) shared nearly every one of 256 feature columns, plus a 19-column duplicate pair between two data files in `10.1371/journal.pone.0315748`.
 - **Decision**: In `detectors/duplicates.py`, collect deduplicated cross-table hits into groups keyed by `(min(table_a, table_b), max(table_a, table_b), code)`. Below or at `CROSS_TABLE_COLLAPSE_THRESHOLD = 5` the individual findings are emitted as before. Above the threshold, emit one representative finding via `dataclasses.replace` whose location appends `(+N-1 more matching column pairs ...)`, whose summary states the total pair count and representative detail, and whose proof adds `collapsed_column_pairs`, `collapsed_code`, and up to five `collapsed_sample_locations` while keeping the representative `values_a`/`values_b` pair so fail-closed `reproduce.py` verification still passes unchanged.
 - **Consequences**: The PLOS One 2023-2024 cache replay drops from 302 to 35 total findings (31 duplicate review, 4 image review; 0 verified), and the 256-column duplicated-workbook paper drops from 267 to 18 findings (two collapsed 250/6-column table-pair summaries plus remaining same-table and small-group findings). Cached 12-paper PDF/image replay is unaffected. 3 new v14 tests cover collapse above threshold, unchanged behavior at threshold, and untouched same-table verification; suite is 129 tests.
+
+### ADR-012: Dihedral (flipped/rotated) image clone detection
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-011 left rotation/affine-tolerant image matching as the next follow-up. The existing clone scanners compare orientation-preserving tiles only, so a duplicated figure panel that was horizontally flipped or rotated by 90/180/270 degrees (or transposed across the diagonal) evades exact, shifted, rescaled and cross-block matching.
+- **Decision**: In `detectors/images.py`, add `_orientation_variants` yielding the seven non-identity dihedral transforms (`fliplr`, `flipud`, `rot90`, `rot180`, `rot270`, `transpose`, `antitranspose`) of a square `CLONE_TILE` tile. `_within_orientation_clone` scans up to 64 spatially spread high-variance tiles (8x8 coverage cells) per image, skips overlapping source/match rectangles, and requires NCC >= 0.985, grid MAE <= 5.0 and peak margin >= 0.02. `_cross_orientation_clone` runs for scale-compatible cross-image pairs that were not already flagged as shifted clones, checking up to 16 tiles per direction with NCC >= 0.96, grid MAE <= 8.0 and peak margin >= 0.05. Both emit `IMAGE_ORIENTATION_CLONE` at `NEEDS_HUMAN_REVIEW` with `public_eligible=False`, `:oriented` location suffixes, and proof fields recording the transform, tile coordinates, grid dimensions and tile hashes. `evidence.py` adds fail-closed `reproduce.py` verification for the within-image and cross-image proof schemas: valid transform name, metric bounds, 64-hex hashes, distinct cross-image identities, in-bounds coordinates, and disjoint within-image rectangles. Also record ADR-013 reliceensing.
+- **Consequences**: Flipped/rotated figure duplicates now surface as offline-verifiable review findings while unrelated textures remain silent (0 findings on noise fixtures). 4 new v15 tests bring the suite to 133 tests. Cost: orientation scanning runs only when no earlier clone finding fired for that image/pair and is bounded to 64 within-image / 16 cross-image tiles; arbitrary affine/perspective warps remain out of scope.
+
+### ADR-013: Relicense Litmus under the MIT License
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: The project owner requested changing the license to MIT so people can use Litmus freely. Litmus was previously under the Aegean Science License 1.1 (ASL-1.1) with a separate commercial tier, which restricted commercial, organizational and redistribution use.
+- **Decision**: Replace `LICENSE` with the standard MIT License (Copyright 2026 AegeanWorks), set `REUSE.toml` `SPDX-License-Identifier = "MIT"`, replace `LICENSES/LicenseRef-ASL-1.1.txt` with `LICENSES/MIT.txt`, add the MIT classifier to `pyproject.toml`, update `ASSETS.md` to MIT, rewrite `COMMERCIAL.md` to state that no separate commercial license exists, update the README tree and License section, and switch project topics from `source-available`/`aegean-science-license`/`commercial-license` to `open-source`/`mit-license`.
+- **Consequences**: Personal, academic and commercial use, modification, redistribution and sublicensing are all permitted under the MIT preserve-notice condition; no commercial license certificates apply to Litmus going forward. Previously published versions remain under the license they were released with.

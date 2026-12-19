@@ -37,6 +37,24 @@ CLONE_RESCALE_MIN_NCC = 0.97
 CLONE_RESCALE_MAX_MAE = 8.0
 CLONE_RESCALE_PEAK_MARGIN = 0.05
 CLONE_RESCALE_TILE_LIMIT = 64
+CLONE_ORIENTATION_TILE_LIMIT = 64
+CLONE_ORIENTATION_COVERAGE_CELLS = 8
+CLONE_ORIENTATION_MIN_NCC = 0.985
+CLONE_ORIENTATION_MAX_MAE = 5.0
+CLONE_ORIENTATION_PEAK_MARGIN = 0.02
+CLONE_ORIENTATION_TRANSFORMS = (
+    "fliplr",
+    "flipud",
+    "rot90",
+    "rot180",
+    "rot270",
+    "transpose",
+    "antitranspose",
+)
+CLONE_CROSS_ORIENTATION_TILES = 16
+CLONE_CROSS_ORIENTATION_MIN_NCC = 0.96
+CLONE_CROSS_ORIENTATION_MAX_MAE = 8.0
+CLONE_CROSS_ORIENTATION_PEAK_MARGIN = 0.05
 
 
 def _decode_image(data: bytes):
@@ -204,7 +222,12 @@ def _ncc_map(image, template):
     return _NccEngine(image).map(template)
 
 
-def _select_clone_tiles(grid, limit: int) -> list[tuple[int, int, float]]:
+def _select_clone_tiles(
+    grid,
+    limit: int,
+    *,
+    cells: int = CLONE_COVERAGE_CELLS,
+) -> list[tuple[int, int, float]]:
     """Pick high-variance tiles spread across spatial cells plus the strongest global tiles."""
     th = tw = CLONE_TILE
     H, W = grid.shape
@@ -220,7 +243,6 @@ def _select_clone_tiles(grid, limit: int) -> list[tuple[int, int, float]]:
     if not candidates:
         return []
     candidates.sort(key=lambda item: (-item[0], item[2], item[1]))
-    cells = CLONE_COVERAGE_CELLS
     cell_w = max(1, (W + cells - 1) // cells)
     cell_h = max(1, (H + cells - 1) // cells)
     selected: list[tuple[float, int, int]] = []
@@ -332,6 +354,164 @@ def _validate_clone_candidate(
         ncc >= CLONE_MIN_NCC
         and mae <= CLONE_MAX_GRID_MAE
         and margin >= CLONE_PEAK_MARGIN
+    )
+
+
+def _orientation_variants(tile):
+    """Yield the seven non-identity dihedral orientations of a square tile."""
+    import numpy as np
+
+    yield "fliplr", np.ascontiguousarray(np.fliplr(tile))
+    yield "flipud", np.ascontiguousarray(np.flipud(tile))
+    yield "rot90", np.ascontiguousarray(np.rot90(tile, 1))
+    yield "rot180", np.ascontiguousarray(np.rot90(tile, 2))
+    yield "rot270", np.ascontiguousarray(np.rot90(tile, 3))
+    yield "transpose", np.ascontiguousarray(tile.T)
+    yield "antitranspose", np.ascontiguousarray(np.flipud(np.rot90(tile, 1)))
+
+
+def _within_orientation_clone(image: PaperImage, grid) -> Finding | None:
+    tiles = _select_clone_tiles(
+        grid,
+        CLONE_ORIENTATION_TILE_LIMIT,
+        cells=CLONE_ORIENTATION_COVERAGE_CELLS,
+    )
+    engine = _NccEngine(grid)
+    best: tuple[float, float, float, str, int, int, int, int] | None = None
+    for tx, ty, _std in tiles:
+        tile = grid[ty : ty + CLONE_TILE, tx : tx + CLONE_TILE]
+        for name, variant in _orientation_variants(tile):
+            match = _match_clone_tile(
+                grid,
+                variant,
+                source=(tx, ty),
+                source_size=(CLONE_TILE, CLONE_TILE),
+                engine=engine,
+            )
+            if match is None:
+                continue
+            bx, by, ncc, mae, margin = match
+            if _rects_overlap(tx, ty, CLONE_TILE, CLONE_TILE, bx, by, CLONE_TILE, CLONE_TILE):
+                continue
+            if (
+                ncc < CLONE_ORIENTATION_MIN_NCC
+                or mae > CLONE_ORIENTATION_MAX_MAE
+                or margin < CLONE_ORIENTATION_PEAK_MARGIN
+            ):
+                continue
+            candidate = (ncc, -mae, margin, name, tx, ty, bx, by)
+            if best is None or candidate > best:
+                best = candidate
+    if best is None:
+        return None
+    ncc, neg_mae, margin, name, tx, ty, bx, by = best
+    mae = -neg_mae
+    tile_sha = _grid_patch_sha(grid, tx, ty)
+    match_sha = _grid_patch_sha(grid, bx, by)
+    return Finding(
+        detector="IMAGE_FORENSICS",
+        code="IMAGE_ORIENTATION_CLONE",
+        tier=ConfidenceTier.NEEDS_HUMAN_REVIEW,
+        summary=(
+            f"Image {image.image_id} contains an orientation-cloned region: "
+            f"{CLONE_TILE}x{CLONE_TILE} tile at ({tx},{ty}) transformed by {name} correlates "
+            f"with ({bx},{by}) on the {image.grid_width}x{image.grid_height} analysis grid "
+            f"(NCC={ncc:.4f}, grid MAE={mae:.2f}, peak margin={margin:.4f})."
+        ),
+        location=f"{image.image_id}:oriented",
+        log10_fp=None,
+        reported_values=(f"({tx},{ty})=({bx},{by})", f"transform={name}", f"NCC={ncc:.4f}"),
+        proof={
+            "image_sha256": image.source_sha256,
+            "pixel_sha256": image.pixel_sha256,
+            "grid_width": image.grid_width,
+            "grid_height": image.grid_height,
+            "grid_max_side": CLONE_GRID_MAX_SIDE,
+            "tile_size": CLONE_TILE,
+            "tile_x": tx,
+            "tile_y": ty,
+            "match_x": bx,
+            "match_y": by,
+            "transform": name,
+            "ncc": round(ncc, 5),
+            "grid_mae": round(mae, 4),
+            "peak_margin": round(margin, 5),
+            "tile_a_sha256": tile_sha,
+            "tile_b_sha256": match_sha,
+        },
+        public_eligible=False,
+    )
+
+
+def _cross_orientation_clone(
+    a: PaperImage, b: PaperImage, grid_a, grid_b
+) -> Finding | None:
+    tiles = _select_clone_tiles(grid_a, CLONE_CROSS_ORIENTATION_TILES)
+    engine_b = _NccEngine(grid_b)
+    best: tuple[float, float, float, str, int, int, int, int] | None = None
+    for tx, ty, _std in tiles:
+        tile = grid_a[ty : ty + CLONE_TILE, tx : tx + CLONE_TILE]
+        for name, variant in _orientation_variants(tile):
+            match = _match_clone_tile(grid_b, variant, source=None, engine=engine_b)
+            if match is None:
+                continue
+            bx, by, ncc, mae, margin = match
+            if (
+                ncc < CLONE_CROSS_ORIENTATION_MIN_NCC
+                or mae > CLONE_CROSS_ORIENTATION_MAX_MAE
+                or margin < CLONE_CROSS_ORIENTATION_PEAK_MARGIN
+            ):
+                continue
+            candidate = (ncc, -mae, margin, name, tx, ty, bx, by)
+            if best is None or candidate > best:
+                best = candidate
+    if best is None:
+        return None
+    ncc, neg_mae, margin, name, tx, ty, bx, by = best
+    mae = -neg_mae
+    tile_sha = _grid_patch_sha(grid_a, tx, ty)
+    match_sha = _grid_patch_sha(grid_b, bx, by)
+    return _pair_finding(
+        a,
+        b,
+        code="IMAGE_ORIENTATION_CLONE",
+        tier=ConfidenceTier.NEEDS_HUMAN_REVIEW,
+        summary=(
+            f"Supplementary images {a.image_id} and {b.image_id} share an orientation-cloned "
+            f"region: {CLONE_TILE}x{CLONE_TILE} tile at ({tx},{ty}) in {a.image_id} transformed "
+            f"by {name} correlates with ({bx},{by}) in {b.image_id} "
+            f"(NCC={ncc:.4f}, grid MAE={mae:.2f}, peak margin={margin:.4f})."
+        ),
+        proof={
+            "image_a_name": a.image_id,
+            "image_b_name": b.image_id,
+            "image_a_sha256": a.source_sha256,
+            "image_b_sha256": b.source_sha256,
+            "width": a.width,
+            "height": a.height,
+            "width_b": b.width,
+            "height_b": b.height,
+            "grid_width": a.grid_width,
+            "grid_height": a.grid_height,
+            "grid_a_width": a.grid_width,
+            "grid_a_height": a.grid_height,
+            "grid_b_width": b.grid_width,
+            "grid_b_height": b.grid_height,
+            "grid_max_side": CLONE_GRID_MAX_SIDE,
+            "tile_size": CLONE_TILE,
+            "tile_x": tx,
+            "tile_y": ty,
+            "match_x": bx,
+            "match_y": by,
+            "transform": name,
+            "ncc": round(ncc, 5),
+            "grid_mae": round(mae, 4),
+            "peak_margin": round(margin, 5),
+            "tile_a_sha256": tile_sha,
+            "tile_b_sha256": match_sha,
+        },
+        reported=(f"({tx},{ty})=({bx},{by})", f"transform={name}", f"NCC={ncc:.4f}"),
+        location_suffix=":oriented",
     )
 
 
@@ -802,32 +982,38 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
                 continue
             if _grids_scale_compatible(a, b, grid_i, grid_j):
                 shifted = _cross_shifted_clone(a, b, grid_i, grid_j)
-            else:
-                sx_a, sy_a = _grid_spacing(a, grid_i)
-                sx_b, sy_b = _grid_spacing(b, grid_j)
-                target_sx = max(sx_a, sx_b)
-                target_sy = max(sy_a, sy_b)
-                grid_a_norm = _resample_grid_to_spacing(grid_i, a, target_sx, target_sy)
-                grid_b_norm = _resample_grid_to_spacing(grid_j, b, target_sx, target_sy)
-                if min(
-                    grid_a_norm.shape[0],
-                    grid_a_norm.shape[1],
-                    grid_b_norm.shape[0],
-                    grid_b_norm.shape[1],
-                ) < CLONE_TILE:
-                    continue
-                shifted = _cross_shifted_clone(
-                    a,
-                    b,
-                    grid_a_norm,
-                    grid_b_norm,
-                    scale_normalized=True,
-                    spacing_info={
-                        "grid_spacing_a": round(max(sx_a, sy_a), 4),
-                        "grid_spacing_b": round(max(sx_b, sy_b), 4),
-                        "grid_spacing_target": round(max(target_sx, target_sy), 4),
-                    },
-                )
+                if shifted is not None:
+                    findings.append(shifted)
+                else:
+                    oriented = _cross_orientation_clone(a, b, grid_i, grid_j)
+                    if oriented is not None:
+                        findings.append(oriented)
+                continue
+            sx_a, sy_a = _grid_spacing(a, grid_i)
+            sx_b, sy_b = _grid_spacing(b, grid_j)
+            target_sx = max(sx_a, sx_b)
+            target_sy = max(sy_a, sy_b)
+            grid_a_norm = _resample_grid_to_spacing(grid_i, a, target_sx, target_sy)
+            grid_b_norm = _resample_grid_to_spacing(grid_j, b, target_sx, target_sy)
+            if min(
+                grid_a_norm.shape[0],
+                grid_a_norm.shape[1],
+                grid_b_norm.shape[0],
+                grid_b_norm.shape[1],
+            ) < CLONE_TILE:
+                continue
+            shifted = _cross_shifted_clone(
+                a,
+                b,
+                grid_a_norm,
+                grid_b_norm,
+                scale_normalized=True,
+                spacing_info={
+                    "grid_spacing_a": round(max(sx_a, sy_a), 4),
+                    "grid_spacing_b": round(max(sx_b, sy_b), 4),
+                    "grid_spacing_target": round(max(target_sx, target_sy), 4),
+                },
+            )
             if shifted is not None:
                 findings.append(shifted)
     for idx, image in enumerate(images):
@@ -867,4 +1053,8 @@ def detect_image_anomalies(images: tuple[PaperImage, ...]) -> list[Finding]:
         rescaled_within = _within_rescaled_clone(image, grid)
         if rescaled_within is not None:
             findings.append(rescaled_within)
+            continue
+        oriented_within = _within_orientation_clone(image, grid)
+        if oriented_within is not None:
+            findings.append(oriented_within)
     return findings

@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `44`
-- **Total Classes**: `57`
-- **Total Top-Level Functions**: `233`
-- **Total Class Methods**: `149`
-- **Total Source Lines**: `13810`
+- **Total Python Modules**: `45`
+- **Total Classes**: `58`
+- **Total Top-Level Functions**: `239`
+- **Total Class Methods**: `153`
+- **Total Source Lines**: `14222`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`44` module(s))
+- **Indexed**: python (`45` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -132,7 +132,7 @@
 ### [`src/litmus/detectors/images.py`](src/litmus/detectors/images.py)
 > *Conservative duplicate-image and duplicated-block forensics using Pillow.*
 
-**Size**: `870` lines
+**Size**: `1060` lines
 
 **Classes:**
 - `class _NccEngine` - *Reusable normalized cross-correlation engine for one search grid.*
@@ -148,12 +148,15 @@
 - `def _build_clone_grid(gray)` - *Downsample grayscale to a bounded grid used for shift-tolerant clone correlation.*
 - `def _grid_array(image)`
 - `def _ncc_map(image, template)` - *Return normalized cross-correlation of a template over every valid position.*
-- `def _select_clone_tiles(grid, limit)` - *Pick high-variance tiles spread across spatial cells plus the strongest global tiles.*
+- `def _select_clone_tiles(grid, limit, *, cells)` - *Pick high-variance tiles spread across spatial cells plus the strongest global tiles.*
 - `def _tiled_clone_tiles(grid, limit)` - *Non-overlapping 32px tiling covering the whole grid; guarantees full image coverage.*
 - `def _resize_grid_patch(template, width, height)`
 - `def _match_clone_tile(search_grid, template, *, source, source_size, engine)` - *Find best template match; optionally exclude positions overlapping the source tile.*
 - `def _grid_patch_sha(grid, x, y, width, height)`
 - `def _validate_clone_candidate(ncc, mae, margin)`
+- `def _orientation_variants(tile)` - *Yield the seven non-identity dihedral orientations of a square tile.*
+- `def _within_orientation_clone(image, grid)`
+- `def _cross_orientation_clone(a, b, grid_a, grid_b)`
 - `def _rects_overlap(ax, ay, aw, ah, bx, by, bw, bh)`
 - `def _within_rescaled_clone(image, grid)`
 - `def _within_shifted_clone(image, grid)`
@@ -208,7 +211,7 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `1023` lines
+**Size**: `1086` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
@@ -792,6 +795,25 @@
 
 **Functions:**
 - `def _columns(count)`
+
+---
+
+### [`tests/test_v15_orientation_clones.py`](tests/test_v15_orientation_clones.py)
+> *Offline tests for v15: flipped/rotated clone detection and pack verification.*
+
+**Size**: `159` lines
+
+**Classes:**
+- `class TestOrientationCloneDetection`
+  - Method `.test_within_image_rotated_clone_detected_and_pack_verifies()`
+  - Method `.test_cross_image_flipped_clone_detected_and_pack_verifies()`
+  - Method `.test_unrelated_textured_images_have_no_orientation_findings()`
+  - Method `.test_verifier_rejects_tampered_transform_and_overlap()`
+
+**Functions:**
+- `def _png_bytes(arr)`
+- `def _make_texture(height, width, seed)`
+- `def _paper()`
 
 ---
 
