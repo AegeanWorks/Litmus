@@ -1,68 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797689973.31971,
-    "completed_head": "6585423b86313d2267935abc4deab66c906b67a0",
-    "completed_tree": "66fd7ed683f989f4991e934bf3e0a8d36e3ea1f1",
+    "completed_at": 1797690750.26939,
+    "completed_head": "eda4a7381c8dcb72c1084b0414657316b9809871",
+    "completed_tree": "2244c32501bfb6b13425e06948dbeea97b9f899f",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797697083.00276,
+    "lease_until": 1797697822.93979,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T23-litmus-v23-schedule",
-    "updated_at": 1797689883.00276
+    "task_id": "T24-litmus-v24-verify-all",
+    "updated_at": 1797690622.93979
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] v17 delivered: standalone litmus audit-image CLI emits offline-verifiable image packs and thread drafts; 6/6 AIKit gates passed, 140/140 tests; README/ADR-015 updated",
-      "files_affected": [],
-      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T17-litmus-v17-audit-image",
-      "timestamp": 1797685283.02177,
-      "timestamp_str": "2026-12-19 16:01:23"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T17-litmus-v17-audit-image' completed successfully.",
-      "head": "7012f67b6d6f2ac568af2a774f20d91101c3912f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T17-litmus-v17-audit-image",
-      "timestamp": 1797685381.81242,
-      "timestamp_str": "2026-12-19 16:03:01"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Add append-only audit verdict history ledger (history.py), --history on audit-table/audit-image, litmus history CLI, v18 tests, README/ADR-016; [2/2] Pass 145-test suite + 6/6 gates, commit and push",
-      "files_affected": [],
-      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
-      "impact_assessment": {
-        "benefits": "Stable finding-id history, unique/repeated summaries, tier filtering, fail-closed corrupt-ledger errors",
-        "mitigation": "5 new tests for summary, filtering, corrupt rejection, CLI and audit-image integration; 145 tests green; 6/6 gates",
-        "risks": "contract: new history.py module, --history flag, history subcommand and JSONL schema; dependency: none new; concurrency: append+fsync per batch; state: append-only ledger with header",
-        "why": "ADR-015 follow-up: audits had no durable record for tracking recurring findings over runs"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "b77b3c03fbcd3e76bce4d9b7fc3bf58f2813dedd8e6329f92368122102e2251a",
-      "status": "in_progress",
-      "task_id": "T18-litmus-v18-history",
-      "timestamp": 1797685915.06257,
-      "timestamp_str": "2026-12-19 16:11:55"
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -337,6 +288,55 @@
       "task_id": "T23-litmus-v23-schedule",
       "timestamp": 1797689973.31971,
       "timestamp_str": "2026-12-19 17:19:33"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add recursive verify-all pack verification (evidence.py discover/verify packs, CLI verify-all, inventory, v24 tests, README/ADR-022); [2/2] Pass 169-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "impact_assessment": {
+        "benefits": "One command verifies all nested evidence packs with fail-closed summary and exit codes",
+        "mitigation": "4 new tests for discovery, tampered packs, bad roots and CLI; 169 tests green; 6/6 gates",
+        "risks": "contract: new verify-all subcommand and evidence helpers; dependency: none new; concurrency: sequential read-only verification; state: no changes to pack format",
+        "why": "Single-pack verify made corpus-wide re-verification of sweep/batch packs manual"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "dc9bc3a87bed65e6e963e69b8c17fda15f69242eb2403fac7d8146353fda1524",
+      "status": "in_progress",
+      "task_id": "T24-litmus-v24-verify-all",
+      "timestamp": 1797690564.7757,
+      "timestamp_str": "2026-12-19 17:29:24"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v24 delivered: recursive verify-all over nested evidence packs with fail-closed JSON summary and exit codes; 169/169 tests, README/ADR-022 updated",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T24-litmus-v24-verify-all",
+      "timestamp": 1797690622.93979,
+      "timestamp_str": "2026-12-19 17:30:22"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T24-litmus-v24-verify-all' completed successfully.",
+      "head": "eda4a7381c8dcb72c1084b0414657316b9809871",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T24-litmus-v24-verify-all",
+      "timestamp": 1797690750.26939,
+      "timestamp_str": "2026-12-19 17:32:30"
     }
   ],
   "version": 1
