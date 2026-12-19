@@ -1,68 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797692114.22534,
-    "completed_head": "d46b3c4f78cf4a1040687edddd431e972246eca6",
-    "completed_tree": "8d8dbe5c16cb7082c1d47a61e7732f1fc6f99cf6",
+    "completed_at": 1797693215.07655,
+    "completed_head": "27c984e5bbbdf3f49caa6da2ec6266086820bdff",
+    "completed_tree": "efa4d75e8fff46cfb1f38000803ef754d8ed4b0c",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797699235.23933,
+    "lease_until": 1797700349.47081,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T26-litmus-v26-thread-export",
-    "updated_at": 1797692035.23933
+    "task_id": "T27-litmus-v27-corpus-report",
+    "updated_at": 1797693149.47081
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[2/2] v20 delivered: batch jobs write isolated per-job history ledgers via --history-dir or manifest history override; 6/6 AIKit gates passed, 152/152 tests; README/ADR-018 updated",
-      "files_affected": [],
-      "head": "935499d737ba3ba1ffff941ef42a9a290e778c72",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T20-litmus-v20-batch-history",
-      "timestamp": 1797687690.48551,
-      "timestamp_str": "2026-12-19 16:41:30"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T20-litmus-v20-batch-history' completed successfully.",
-      "head": "d3bc4ec5fb11cbf5634764a3bedcc76210202730",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T20-litmus-v20-batch-history",
-      "timestamp": 1797687840.5532,
-      "timestamp_str": "2026-12-19 16:44:00"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Combine multiple ledgers/directories in litmus history (resolve_history_paths/load_histories/sources summary, v21 tests, README/ADR-019); [2/2] Pass 156-test suite + 6/6 gates, commit and push",
-      "files_affected": [],
-      "head": "935499d737ba3ba1ffff941ef42a9a290e778c72",
-      "impact_assessment": {
-        "benefits": "Merged unique/repeated finding summaries across files and batch history directories with source provenance",
-        "mitigation": "4 new tests for directory expansion, merge, fail-closed errors and CLI; 156 tests green; 6/6 gates",
-        "risks": "contract: history CLI takes one or more paths and summary adds sources/sources_count; dependency: none new; concurrency: read-only; state: existing append-ledger format",
-        "why": "ADR-018 follow-up: batch and repeated-audit ledgers needed one combined summary"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "ec68048846a03ccb2ded900c934bb463f3356dbf065d6940ea0bd730bf3882b4",
-      "status": "in_progress",
-      "task_id": "T21-litmus-v21-combined-history",
-      "timestamp": 1797688456.77653,
-      "timestamp_str": "2026-12-19 16:54:16"
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -337,6 +288,55 @@
       "task_id": "T26-litmus-v26-thread-export",
       "timestamp": 1797692114.22534,
       "timestamp_str": "2026-12-19 17:55:14"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add corpus report over Evidence Packs (report.py, CLI report, inventory, v27 tests, README/ADR-025); [2/2] Pass 182-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "impact_assessment": {
+        "benefits": "One command triages findings corpora and lists verified findings for human review",
+        "mitigation": "5 new tests for aggregation, filters, malformed packs, errors and CLI; 182 tests green; 6/6 gates",
+        "risks": "contract: new report module and subcommand; dependency: none new; concurrency: read-only; state: optional atomic JSON report",
+        "why": "Packs accumulate from sweeps/batches but had no corpus-level summary by paper/tier/code"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "840b902353b7630c9e23bc7d7289467d5760136501e00b838c290f6708fb2c37",
+      "status": "in_progress",
+      "task_id": "T27-litmus-v27-corpus-report",
+      "timestamp": 1797693147.07089,
+      "timestamp_str": "2026-12-19 18:12:27"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v27 delivered: litmus report summarizes packs by paper, tier, detector and code with verified-findings list; 182/182 tests, README/ADR-025 updated",
+      "files_affected": [],
+      "head": "e3a6f1cc8956b927e0e310d50cd5104d58e48a19",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T27-litmus-v27-corpus-report",
+      "timestamp": 1797693149.47081,
+      "timestamp_str": "2026-12-19 18:12:29"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T27-litmus-v27-corpus-report' completed successfully.",
+      "head": "27c984e5bbbdf3f49caa6da2ec6266086820bdff",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T27-litmus-v27-corpus-report",
+      "timestamp": 1797693215.07655,
+      "timestamp_str": "2026-12-19 18:13:35"
     }
   ],
   "version": 1
