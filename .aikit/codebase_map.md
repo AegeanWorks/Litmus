@@ -9,9 +9,9 @@
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `51`
 - **Total Classes**: `65`
-- **Total Top-Level Functions**: `259`
+- **Total Top-Level Functions**: `261`
 - **Total Class Methods**: `176`
-- **Total Source Lines**: `15575`
+- **Total Source Lines**: `15632`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`51` module(s))
@@ -48,7 +48,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `618` lines
+**Size**: `623` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -230,7 +230,7 @@
 ### [`src/litmus/history.py`](src/litmus/history.py)
 > *Append-only audit verdict history ledger and summaries.*
 
-**Size**: `215` lines
+**Size**: `267` lines
 
 **Classes:**
 - `class AuditHistory` - *Append-only JSONL ledger of audited findings keyed by finding id.*
@@ -243,7 +243,9 @@
 - `def _utc_now()`
 - `def build_history_entry(*, finding_id, doi, title, journal, year, detector, code, tier, location, summary, pack, recorded_at)` - *Build one finding entry dict with a UTC timestamp.*
 - `def load_history(path)` - *Read finding entries from a history ledger, rejecting corrupt mid-file lines.*
-- `def summarize_history(entries, *, tier)` - *Summarize ledger entries with unique/repeated finding tracking and code counts.*
+- `def resolve_history_paths(paths)` - *Expand files and directories (per-job batch ledgers) into ordered ledger paths.*
+- `def load_histories(paths)` - *Load and merge entries from one or more ledgers (files or directories).*
+- `def summarize_history(entries, *, tier, sources)` - *Summarize ledger entries with unique/repeated finding tracking and code counts.*
 
 ---
 

@@ -147,14 +147,14 @@ def _cmd_audit_image(args: argparse.Namespace) -> int:
 
 
 def _cmd_history(args: argparse.Namespace) -> int:
-    from litmus.history import load_history, summarize_history
+    from litmus.history import load_histories, summarize_history
 
     try:
-        entries = load_history(Path(args.path))
+        entries, sources = load_histories([Path(p) for p in args.paths])
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    summary = summarize_history(entries, tier=args.tier)
+    summary = summarize_history(entries, tier=args.tier, sources=sources)
     print(json.dumps(summary, indent=2))
     return 0
 
@@ -406,9 +406,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_image.set_defaults(func=_cmd_audit_image)
 
     p_history = sub.add_parser(
-        "history", help="Summarize an append-only audit verdict history ledger."
+        "history",
+        help="Summarize one or more append-only audit verdict history ledgers.",
     )
-    p_history.add_argument("path", help="Path to a .litmus_history.jsonl ledger")
+    p_history.add_argument(
+        "paths",
+        nargs="+",
+        help="One or more .litmus_history.jsonl files or directories containing them",
+    )
     p_history.add_argument(
         "--tier",
         choices=("VERIFIED_ANOMALY", "NEEDS_HUMAN_REVIEW"),

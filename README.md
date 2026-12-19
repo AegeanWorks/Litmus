@@ -28,6 +28,9 @@ PYTHONPATH=src python -m litmus.cli audit-image supp_fig1.png supp_fig2.png --do
 PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/example --title "Paper Title" --history .litmus_history.jsonl
 PYTHONPATH=src python -m litmus.cli history .litmus_history.jsonl --tier VERIFIED_ANOMALY
 
+# Combine multiple ledgers or a batch --history-dir directory into one summary
+PYTHONPATH=src python -m litmus.cli history history/ .litmus_history.jsonl
+
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
@@ -91,6 +94,9 @@ duplicates, statcheck) without bibliography verification.
   ledger (the summary's `history_entries` reports how many rows were appended); summarize it with
   `litmus history PATH`. In `batch`, `--history-dir DIR` gives each job its own ledger at
   `<DIR>/<job_id>.litmus_history.jsonl`, and a manifest job can set `"history": "path"` to override it.
+- `litmus history PATH...` accepts one or more ledger files and directories (a directory expands
+  its `.litmus_history.jsonl` files in sorted order) and merges them into one summary that reports
+  `sources_count` and `sources`.
 
 ### Corroboration scoring
 Every finding carries `evidence_class` (`numeric_impossibility`, `synthetic_sequence`,

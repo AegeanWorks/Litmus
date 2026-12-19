@@ -16,12 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-18 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+19 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
-- **ledger** (4): 6, 16, 17, 18
+- **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
 - **other** (10): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15
 - **state** (2): 3, 8
@@ -153,3 +153,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-017 left batch manifests without history forwarding. Concurrent batch jobs must not append to one shared ledger file without coordination, so each job needs its own ledger path.
 - **Decision**: Add `run_batch(..., history_dir: Path | None = None)` which gives each job a ledger at `<history_dir>/<job_id>.litmus_history.jsonl`; a manifest job may set `"history": "path"` to override, and a non-string/empty value fails that job with a `Why:`/`Fix:` error without affecting other jobs. Each job result includes `history_path` (or `null`), and the per-job `run_sweep` summary carries `history_entries`. Add `batch --history-dir DIR` to the CLI. Each job writes its own file, so concurrent batch threads never contend on one history ledger.
 - **Consequences**: Batch runs record findings per job with isolated, readable ledgers. 4 new v20 tests cover history-dir per-job paths with verified findings, manifest overrides, invalid job history errors, and the CLI flag; suite is 152 tests. Remaining future work: a combined cross-job history summary command and recurring scheduled corpus audits.
+
+### ADR-019: Combined multi-ledger history summaries
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-018 left a combined cross-job history summary as a follow-up. With batch jobs writing separate ledgers and repeated audits appending to others, summarizing recurring findings required reading several files by hand.
+- **Decision**: In `history.py`, add `resolve_history_paths(paths)` which accepts ledger files and directories (expanding `DEFAULT_HISTORY_FILENAME` or `*.litmus_history.jsonl` files in sorted order) and fails closed with `Why:`/`Fix:` when a path is missing or a directory contains no ledgers, and `load_histories(paths)` returning merged entries plus source paths. Extend `summarize_history(..., sources=...)` to add `sources_count` and `sources` only when supplied, leaving existing single-ledger output unchanged. Change `litmus history` to take one or more paths (`nargs="+"`) and pass sources through.
+- **Consequences**: Batch and repeated-audit ledgers merge into one unique/repeated summary with provenance of which ledgers contributed. 4 new v21 tests cover directory expansion, multi-path merging with repeated findings, fail-closed empty/missing inputs, and the CLI; suite is 156 tests. Remaining future work: recurring scheduled corpus audits.

@@ -162,10 +162,58 @@ def load_history(path: Path) -> list[dict[str, Any]]:
     return entries
 
 
+def resolve_history_paths(paths: Sequence[Path]) -> list[Path]:
+    """Expand files and directories (per-job batch ledgers) into ordered ledger paths."""
+    if not paths:
+        raise ValueError(
+            "No history ledger paths given\n"
+            "Why: history requires at least one ledger file or directory.\n"
+            "Fix: pass one or more .litmus_history.jsonl files or directories."
+        )
+    resolved: list[Path] = []
+    for raw in paths:
+        target = Path(raw)
+        if target.is_dir():
+            found = sorted(
+                p
+                for p in target.iterdir()
+                if p.is_file()
+                and (p.name == DEFAULT_HISTORY_FILENAME or p.name.endswith(".litmus_history.jsonl"))
+            )
+            if not found:
+                raise ValueError(
+                    f"No history ledgers found in directory: {target}\n"
+                    "Why: history directories must contain .litmus_history.jsonl files.\n"
+                    "Fix: point at a directory written by batch --history-dir or pass ledger files."
+                )
+            resolved.extend(found)
+            continue
+        if not target.exists():
+            raise ValueError(
+                f"History ledger not found: {target}\n"
+                "Why: history requires a .litmus_history.jsonl produced by an audit command.\n"
+                "Fix: run audit-table or audit-image with --history PATH (or pass an existing ledger)."
+            )
+        resolved.append(target)
+    return resolved
+
+
+def load_histories(paths: Sequence[Path]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Load and merge entries from one or more ledgers (files or directories)."""
+    ledger_paths = resolve_history_paths(paths)
+    entries: list[dict[str, Any]] = []
+    sources: list[str] = []
+    for ledger_path in ledger_paths:
+        entries.extend(load_history(ledger_path))
+        sources.append(str(ledger_path))
+    return entries, sources
+
+
 def summarize_history(
     entries: Sequence[dict[str, Any]],
     *,
     tier: str | None = None,
+    sources: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Summarize ledger entries with unique/repeated finding tracking and code counts."""
     filtered = [e for e in entries if tier is None or str(e.get("tier")) == tier]
@@ -202,7 +250,7 @@ def summarize_history(
     repeated = sorted(
         key for key, count in counts.items() if count > 1
     )
-    return {
+    summary = {
         "entries_count": len(filtered),
         "unique_findings_count": len(counts),
         "repeated_findings_count": len(repeated),
@@ -213,3 +261,7 @@ def summarize_history(
         "first_seen": dict(sorted(first_seen.items())),
         "last_seen": dict(sorted(last_seen.items())),
     }
+    if sources is not None:
+        summary["sources_count"] = len(sources)
+        summary["sources"] = list(sources)
+    return summary
