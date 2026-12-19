@@ -31,6 +31,9 @@ PYTHONPATH=src python -m litmus.cli history .litmus_history.jsonl --tier VERIFIE
 # Combine multiple ledgers or a batch --history-dir directory into one summary
 PYTHONPATH=src python -m litmus.cli history history/ .litmus_history.jsonl
 
+# Compare a fresh audit ledger against a previous baseline for recurring audits
+PYTHONPATH=src python -m litmus.cli history new.jsonl --baseline old.jsonl
+
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
@@ -96,7 +99,9 @@ duplicates, statcheck) without bibliography verification.
   `<DIR>/<job_id>.litmus_history.jsonl`, and a manifest job can set `"history": "path"` to override it.
 - `litmus history PATH...` accepts one or more ledger files and directories (a directory expands
   its `.litmus_history.jsonl` files in sorted order) and merges them into one summary that reports
-  `sources_count` and `sources`.
+  `sources_count` and `sources`. Pass `--baseline PATH` (repeatable, files or directories) to add a
+  `baseline` block with new/resolved/unchanged finding counts, the new finding ids, and their
+  DOI/code/tier/location, so a recurring audit run can see exactly what changed.
 
 ### Corroboration scoring
 Every finding carries `evidence_class` (`numeric_impossibility`, `synthetic_sequence`,

@@ -209,11 +209,50 @@ def load_histories(paths: Sequence[Path]) -> tuple[list[dict[str, Any]], list[st
     return entries, sources
 
 
+def diff_history(
+    entries: Sequence[dict[str, Any]],
+    baseline: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compare current ledger entries against a baseline ledger by finding id."""
+    current_ids: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        key = str(entry.get("finding_id") or "")
+        if key and key not in current_ids:
+            current_ids[key] = entry
+    baseline_ids: dict[str, dict[str, Any]] = {}
+    for entry in baseline:
+        key = str(entry.get("finding_id") or "")
+        if key and key not in baseline_ids:
+            baseline_ids[key] = entry
+    new_ids = sorted(set(current_ids) - set(baseline_ids))
+    resolved_ids = sorted(set(baseline_ids) - set(current_ids))
+    unchanged_ids = sorted(set(current_ids) & set(baseline_ids))
+    return {
+        "new_findings_count": len(new_ids),
+        "resolved_findings_count": len(resolved_ids),
+        "unchanged_findings_count": len(unchanged_ids),
+        "new_finding_ids": new_ids,
+        "resolved_finding_ids": resolved_ids,
+        "new_findings": [
+            {
+                "finding_id": key,
+                "doi": current_ids[key].get("doi"),
+                "code": current_ids[key].get("code"),
+                "tier": current_ids[key].get("tier"),
+                "location": current_ids[key].get("location"),
+                "recorded_at": current_ids[key].get("recorded_at"),
+            }
+            for key in new_ids
+        ],
+    }
+
+
 def summarize_history(
     entries: Sequence[dict[str, Any]],
     *,
     tier: str | None = None,
     sources: Sequence[str] | None = None,
+    baseline: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Summarize ledger entries with unique/repeated finding tracking and code counts."""
     filtered = [e for e in entries if tier is None or str(e.get("tier")) == tier]
@@ -264,4 +303,9 @@ def summarize_history(
     if sources is not None:
         summary["sources_count"] = len(sources)
         summary["sources"] = list(sources)
+    if baseline is not None:
+        baseline_filtered = [
+            e for e in baseline if tier is None or str(e.get("tier")) == tier
+        ]
+        summary["baseline"] = diff_history(filtered, baseline_filtered)
     return summary

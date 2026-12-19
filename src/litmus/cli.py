@@ -151,10 +151,17 @@ def _cmd_history(args: argparse.Namespace) -> int:
 
     try:
         entries, sources = load_histories([Path(p) for p in args.paths])
+        baseline_entries = None
+        if args.baseline:
+            baseline_entries, _baseline_sources = load_histories(
+                [Path(p) for p in args.baseline]
+            )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    summary = summarize_history(entries, tier=args.tier, sources=sources)
+    summary = summarize_history(
+        entries, tier=args.tier, sources=sources, baseline=baseline_entries
+    )
     print(json.dumps(summary, indent=2))
     return 0
 
@@ -419,6 +426,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("VERIFIED_ANOMALY", "NEEDS_HUMAN_REVIEW"),
         default=None,
         help="Only summarize entries at this confidence tier",
+    )
+    p_history.add_argument(
+        "--baseline",
+        action="append",
+        default=None,
+        help="Baseline ledger file or directory to diff against (repeatable; reports new/resolved findings)",
     )
     p_history.set_defaults(func=_cmd_history)
 

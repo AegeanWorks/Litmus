@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-19 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+20 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
 - **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
-- **other** (10): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15
+- **other** (11): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -160,3 +160,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-018 left a combined cross-job history summary as a follow-up. With batch jobs writing separate ledgers and repeated audits appending to others, summarizing recurring findings required reading several files by hand.
 - **Decision**: In `history.py`, add `resolve_history_paths(paths)` which accepts ledger files and directories (expanding `DEFAULT_HISTORY_FILENAME` or `*.litmus_history.jsonl` files in sorted order) and fails closed with `Why:`/`Fix:` when a path is missing or a directory contains no ledgers, and `load_histories(paths)` returning merged entries plus source paths. Extend `summarize_history(..., sources=...)` to add `sources_count` and `sources` only when supplied, leaving existing single-ledger output unchanged. Change `litmus history` to take one or more paths (`nargs="+"`) and pass sources through.
 - **Consequences**: Batch and repeated-audit ledgers merge into one unique/repeated summary with provenance of which ledgers contributed. 4 new v21 tests cover directory expansion, multi-path merging with repeated findings, fail-closed empty/missing inputs, and the CLI; suite is 156 tests. Remaining future work: recurring scheduled corpus audits.
+
+### ADR-020: Baseline diffing for recurring history audits
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-019 left recurring scheduled corpus audits as the follow-up. A recurring run appends findings to a new ledger, but `history` only showed totals and repeated ids, not which findings were new or resolved compared with a previous baseline run.
+- **Decision**: In `history.py`, add `diff_history(entries, baseline)` comparing finding ids to report `new_findings_count`, `resolved_findings_count`, `unchanged_findings_count`, `new_finding_ids`, `resolved_finding_ids`, and `new_findings` details (finding_id, doi, code, tier, location, recorded_at). Extend `summarize_history(..., baseline=...)` to add a `baseline` block, applying the same `--tier` filter to baseline entries. Add `history --baseline PATH` (repeatable action) accepting files or directories through `load_histories`, with missing/invalid baselines exiting 2 with `Why:`/`Fix:`.
+- **Consequences**: Recurring audits can append to a fresh ledger and run `litmus history new.jsonl --baseline previous.jsonl` to surface only new findings and resolved ones. 4 new v22 tests cover new/resolved/unchanged diffing, identical ledgers, tier filtering of baseline entries, and the CLI; suite is 160 tests. Remaining future work: an automated recurring scheduler entry point (e.g. a cron/Task Scheduler helper).
