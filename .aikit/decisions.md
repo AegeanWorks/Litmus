@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-20 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+21 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
 - **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
-- **other** (11): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20
+- **other** (12): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -167,3 +167,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-019 left recurring scheduled corpus audits as the follow-up. A recurring run appends findings to a new ledger, but `history` only showed totals and repeated ids, not which findings were new or resolved compared with a previous baseline run.
 - **Decision**: In `history.py`, add `diff_history(entries, baseline)` comparing finding ids to report `new_findings_count`, `resolved_findings_count`, `unchanged_findings_count`, `new_finding_ids`, `resolved_finding_ids`, and `new_findings` details (finding_id, doi, code, tier, location, recorded_at). Extend `summarize_history(..., baseline=...)` to add a `baseline` block, applying the same `--tier` filter to baseline entries. Add `history --baseline PATH` (repeatable action) accepting files or directories through `load_histories`, with missing/invalid baselines exiting 2 with `Why:`/`Fix:`.
 - **Consequences**: Recurring audits can append to a fresh ledger and run `litmus history new.jsonl --baseline previous.jsonl` to surface only new findings and resolved ones. 4 new v22 tests cover new/resolved/unchanged diffing, identical ledgers, tier filtering of baseline entries, and the CLI; suite is 160 tests. Remaining future work: an automated recurring scheduler entry point (e.g. a cron/Task Scheduler helper).
+
+### ADR-021: Recurring scheduling plan generator
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-020 left an automated recurring scheduler entry point as the follow-up. Users could audit and diff history manually, but had to hand-write cron, systemd timer or Windows Task Scheduler commands for periodic runs.
+- **Decision**: Add `src/litmus/schedule.py` with `cron_expression(frequency, at, weekday)` (hourly/daily/weekly, HH:MM validation) and `build_schedule_plan(...)` producing a deterministic JSON plan with the recurring `sweep --resume --progress --history ...` command, optional `history --baseline ...` diff command, frequency/at/weekday/cron metadata, and platform-specific output: a `cron_entry`, systemd `systemd_service`/`systemd_timer` units (OnCalendar + Persistent), or Windows `schtasks /Create` commands for audit and diff. Add `litmus schedule --query --history [--baseline --source --limit --workers --frequency --at --weekday --platform --task-name --extra-flag --out-plan]`, writing the plan atomically when `--out-plan` is passed and exiting 2 with `Why:`/`Fix:` for invalid times, frequencies, platforms or extra flags. Register the command in `inventory.py` and document it in the README.
+- **Consequences**: Users get ready-to-install scheduler commands for recurring corpus audits that append history and diff against a baseline, without Litmus mutating OS scheduler state itself. 5 new v23 tests cover cron expressions, Windows plan/schtasks, cron and systemd formats, validation errors and the CLI plan file; suite is 165 tests.

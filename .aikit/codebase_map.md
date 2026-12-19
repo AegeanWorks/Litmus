@@ -9,9 +9,9 @@
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `53`
 - **Total Classes**: `67`
-- **Total Top-Level Functions**: `267`
+- **Total Top-Level Functions**: `268`
 - **Total Class Methods**: `184`
-- **Total Source Lines**: `15947`
+- **Total Source Lines**: `16031`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`53` module(s))
@@ -34,7 +34,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `12` lines
+**Size**: `13` lines
 
 ---
 
@@ -48,13 +48,14 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `636` lines
+**Size**: `719` lines
 
 **Functions:**
 - `def _configure_stdio()`
 - `def _cmd_audit_table(args)`
 - `def _cmd_audit_image(args)`
 - `def _cmd_history(args)`
+- `def _cmd_schedule(args)`
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`

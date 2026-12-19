@@ -34,6 +34,9 @@ PYTHONPATH=src python -m litmus.cli history history/ .litmus_history.jsonl
 # Compare a fresh audit ledger against a previous baseline for recurring audits
 PYTHONPATH=src python -m litmus.cli history new.jsonl --baseline old.jsonl
 
+# Generate a recurring schedule plan (cron / systemd timer / Windows Task Scheduler)
+PYTHONPATH=src python -m litmus.cli schedule --query "PLoS One[journal]" --history history/litmus.jsonl --baseline history/baseline.jsonl --frequency daily --at 03:00 --platform windows --out-plan schedule-plan.json
+
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
@@ -219,7 +222,8 @@ litmus/
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table (with span groups), citation, and stat-claim extractor
 │       ├── sweep_state.py    <- Append-only JSONL sweep checkpoint (query/source keyed) and progress event helpers
 │       ├── sweep_executor.py <- Thread/process worker execution with checkpoint resume, deterministic order, progress events
-│       ├── history.py        <- Append-only audit verdict history ledger (JSONL) with unique/repeated finding summaries
+│       ├── history.py        <- Append-only audit verdict history ledger (JSONL) with unique/repeated finding summaries and baseline diffs
+│       ├── schedule.py       <- Recurring audit plan builder (cron, systemd timer, Windows schtasks commands)
 │       ├── sweep.py          <- Fixed-window discovery -> retraction gate -> JATS/supplements/images -> corroboration -> packs & batch engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports

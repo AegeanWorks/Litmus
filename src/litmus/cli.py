@@ -166,6 +166,36 @@ def _cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_schedule(args: argparse.Namespace) -> int:
+    from litmus.io_utils import write_atomic_text
+    from litmus.schedule import build_schedule_plan
+
+    try:
+        plan = build_schedule_plan(
+            query=args.query,
+            out_dir=args.out,
+            history_path=args.history,
+            source=args.source,
+            limit=args.limit,
+            workers=args.workers,
+            frequency=args.frequency,
+            at=args.at,
+            weekday=args.weekday,
+            baseline_path=args.baseline,
+            task_name=args.task_name,
+            platform=args.platform,
+            extra_flags=tuple(args.extra_flag or ()),
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    rendered = json.dumps(plan, indent=2)
+    if args.out_plan:
+        write_atomic_text(Path(args.out_plan), rendered + "\n")
+    print(rendered)
+    return 0
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     from litmus.evidence import verify_evidence_pack
 
@@ -434,6 +464,59 @@ def build_parser() -> argparse.ArgumentParser:
         help="Baseline ledger file or directory to diff against (repeatable; reports new/resolved findings)",
     )
     p_history.set_defaults(func=_cmd_history)
+
+    p_schedule = sub.add_parser(
+        "schedule",
+        help="Generate a recurring audit schedule plan (cron, systemd timer, Windows schtasks).",
+    )
+    p_schedule.add_argument("--query", required=True, help="Sweep search query")
+    p_schedule.add_argument("--out", default="findings", help="Output directory for packs")
+    p_schedule.add_argument(
+        "--history", required=True, help="History ledger path for recurring runs"
+    )
+    p_schedule.add_argument(
+        "--baseline", default=None, help="Baseline ledger path for diff commands"
+    )
+    p_schedule.add_argument(
+        "--source",
+        choices=("auto", "ncbi", "openalex", "epmc"),
+        default="ncbi",
+        help="Paper discovery source (default: ncbi)",
+    )
+    p_schedule.add_argument("--limit", type=int, default=10, help="Max papers per run")
+    p_schedule.add_argument("--workers", type=int, default=4, help="Sweep worker count")
+    p_schedule.add_argument(
+        "--frequency",
+        choices=("hourly", "daily", "weekly"),
+        default="daily",
+        help="Schedule frequency (default: daily)",
+    )
+    p_schedule.add_argument("--at", default="03:00", help="24-hour HH:MM start time")
+    p_schedule.add_argument(
+        "--weekday",
+        type=int,
+        default=1,
+        help="Cron weekday 0-6 for --frequency weekly (default: 1 Monday)",
+    )
+    p_schedule.add_argument(
+        "--platform",
+        choices=("auto", "cron", "systemd", "windows"),
+        default="auto",
+        help="Target scheduler format (default: auto -> windows)",
+    )
+    p_schedule.add_argument(
+        "--task-name", default="LitmusRecurringSweep", help="Windows scheduled task name"
+    )
+    p_schedule.add_argument(
+        "--extra-flag",
+        action="append",
+        default=None,
+        help="Additional sweep flag (repeatable), e.g. --extra-flag --check-images",
+    )
+    p_schedule.add_argument(
+        "--out-plan", default=None, help="Write the JSON plan to this path"
+    )
+    p_schedule.set_defaults(func=_cmd_schedule)
 
     p_verify = sub.add_parser("verify", help="Verify an evidence pack offline via reproduce.py.")
     p_verify.add_argument("pack_dir", help="Path to an evidence pack directory")
