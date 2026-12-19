@@ -16,11 +16,11 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-21 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+22 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **gates** (2): 1, 6
+- **gates** (3): 1, 6, 22
 - **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
 - **other** (12): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21
@@ -174,3 +174,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-020 left an automated recurring scheduler entry point as the follow-up. Users could audit and diff history manually, but had to hand-write cron, systemd timer or Windows Task Scheduler commands for periodic runs.
 - **Decision**: Add `src/litmus/schedule.py` with `cron_expression(frequency, at, weekday)` (hourly/daily/weekly, HH:MM validation) and `build_schedule_plan(...)` producing a deterministic JSON plan with the recurring `sweep --resume --progress --history ...` command, optional `history --baseline ...` diff command, frequency/at/weekday/cron metadata, and platform-specific output: a `cron_entry`, systemd `systemd_service`/`systemd_timer` units (OnCalendar + Persistent), or Windows `schtasks /Create` commands for audit and diff. Add `litmus schedule --query --history [--baseline --source --limit --workers --frequency --at --weekday --platform --task-name --extra-flag --out-plan]`, writing the plan atomically when `--out-plan` is passed and exiting 2 with `Why:`/`Fix:` for invalid times, frequencies, platforms or extra flags. Register the command in `inventory.py` and document it in the README.
 - **Consequences**: Users get ready-to-install scheduler commands for recurring corpus audits that append history and diff against a baseline, without Litmus mutating OS scheduler state itself. 5 new v23 tests cover cron expressions, Windows plan/schtasks, cron and systemd formats, validation errors and the CLI plan file; suite is 165 tests.
+
+### ADR-022: Recursive `litmus verify-all` pack verification
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: `litmus verify` checks one Evidence Pack. Sweeps and batch runs write many packs under `findings/` (and nested per-job directories), so re-verifying a corpus after upgrades or before publishing required scripting one call per pack. Missing packs, tampered packs and unsupported codes also needed a single clear report.
+- **Decision**: In `evidence.py`, add `discover_evidence_packs(roots)` which accepts pack directories (containing `verdict.json`) or parent directories recursively finding nested `verdict.json` files in sorted order, de-duplicating resolved paths and failing with `Why:`/`Fix:` for missing paths or files, and `verify_evidence_packs(roots, timeout=30.0)` returning `packs_found`, `verified_count`, `failed_count`, `all_verified` and per-pack `{pack, name, ok, status, output}` results (status `VERIFIED`, `FAILED` or `UNSUPPORTED`). Add `litmus verify-all ROOTS... [--json]` in `cli.py`: human lines plus a compact JSON summary by default, full JSON with `--json`, exit 0 only when every pack verifies, exit 1 when any pack fails and exit 2 on bad roots. Register the command in `inventory.py` and document it in the README.
+- **Consequences**: A single command re-verifies every pack produced by local audits, sweeps and batches and fails closed on any tampered or unsupported pack. 4 new v24 tests cover recursive discovery, tampered-pack failure reporting, single-pack and missing-root handling, and CLI exit codes/JSON; suite is 169 tests.

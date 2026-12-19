@@ -9,9 +9,9 @@
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `55`
 - **Total Classes**: `68`
-- **Total Top-Level Functions**: `271`
+- **Total Top-Level Functions**: `274`
 - **Total Class Methods**: `189`
-- **Total Source Lines**: `16379`
+- **Total Source Lines**: `16482`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`55` module(s))
@@ -34,7 +34,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `13` lines
+**Size**: `14` lines
 
 ---
 
@@ -48,7 +48,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `719` lines
+**Size**: `759` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -56,6 +56,7 @@
 - `def _cmd_audit_image(args)`
 - `def _cmd_history(args)`
 - `def _cmd_schedule(args)`
+- `def _cmd_verify_all(args)`
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`
@@ -218,12 +219,14 @@
 ### [`src/litmus/evidence.py`](src/litmus/evidence.py)
 > *Reproducible Evidence Pack builder and offline verifier.*
 
-**Size**: `1155` lines
+**Size**: `1217` lines
 
 **Functions:**
 - `def compute_finding_id(doi, detector, location, proof)` - *Compute a deterministic 32-hex finding ID.*
 - `def _render_reproduce_script(*, finding_id, doi, finding, data_payload, data_sha256)` - *Generate a standalone, stdlib-only offline verification script.*
 - `def write_evidence_pack(out_root, paper, finding)` - *Write a complete self-contained Evidence Pack for a single finding.*
+- `def discover_evidence_packs(roots)` - *Find evidence-pack directories (those containing verdict.json) under roots.*
+- `def verify_evidence_packs(roots, *, timeout)` - *Verify every evidence pack under the given roots and return a summary dict.*
 - `def verify_evidence_pack(pack_dir, *, timeout)` - *Verify pack provenance anchors and execute reproduce.py offline.*
 
 ---

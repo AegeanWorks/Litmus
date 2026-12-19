@@ -40,6 +40,9 @@ PYTHONPATH=src python -m litmus.cli schedule --query "PLoS One[journal]" --histo
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
+# Recursively verify every Evidence Pack under findings directories
+PYTHONPATH=src python -m litmus.cli verify-all findings/
+
 # Approve a drafted @AegeanWorks X thread after human review
 PYTHONPATH=src python -m litmus.cli thread-approve findings/<finding_id> --reviewer <name>
 
@@ -236,7 +239,7 @@ litmus/
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
-│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, history, verify, thread-approve, check-doi, sweep, batch)
+│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, history, schedule, verify, verify-all, thread-approve, check-doi, sweep, batch)
 ├── tests/                    <- Offline unit & end-to-end tests
 ├── demo.py                   <- AI-compat scripted drive (WORLD-DELTA lines)
 ├── inventory.py              <- AI-compat control inventory

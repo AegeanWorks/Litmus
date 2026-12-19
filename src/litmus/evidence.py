@@ -10,7 +10,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from litmus import __version__
 from litmus.io_utils import canonical_json_dumps, sha256_bytes, write_atomic_text
@@ -1075,6 +1075,68 @@ def write_evidence_pack(
         json.dumps(verdict_serializable, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
     )
     return pack_dir
+
+
+def discover_evidence_packs(roots: Sequence[Path]) -> list[Path]:
+    """Find evidence-pack directories (those containing verdict.json) under roots."""
+    packs: list[Path] = []
+    seen: set[Path] = set()
+    for raw in roots:
+        root = Path(raw)
+        if not root.exists():
+            raise ValueError(
+                f"Path not found: {root}\n"
+                "Why: verify-all needs existing pack directories or roots containing packs.\n"
+                "Fix: pass a findings directory or an evidence-pack directory."
+            )
+        if root.is_file():
+            raise ValueError(
+                f"Not a directory: {root}\n"
+                "Why: evidence packs are directories containing verdict.json.\n"
+                "Fix: pass the pack directory or a parent findings directory."
+            )
+        if (root / "verdict.json").is_file():
+            resolved = root.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                packs.append(root)
+            continue
+        for verdict_path in sorted(root.rglob("verdict.json")):
+            pack_dir = verdict_path.parent
+            resolved = pack_dir.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            packs.append(pack_dir)
+    return packs
+
+
+def verify_evidence_packs(roots: Sequence[Path], *, timeout: float = 30.0) -> dict[str, Any]:
+    """Verify every evidence pack under the given roots and return a summary dict."""
+    packs = discover_evidence_packs(roots)
+    results: list[dict[str, Any]] = []
+    verified = 0
+    for pack_dir in packs:
+        ok, output = verify_evidence_pack(pack_dir, timeout=timeout)
+        if ok:
+            verified += 1
+        status = "VERIFIED" if ok else ("UNSUPPORTED" if output.startswith("UNSUPPORTED:") else "FAILED")
+        results.append(
+            {
+                "pack": str(pack_dir),
+                "name": pack_dir.name,
+                "ok": ok,
+                "status": status,
+                "output": output,
+            }
+        )
+    return {
+        "packs_found": len(packs),
+        "verified_count": verified,
+        "failed_count": len(packs) - verified,
+        "all_verified": len(packs) == verified,
+        "results": results,
+    }
 
 
 def verify_evidence_pack(pack_dir: Path, *, timeout: float = 30.0) -> tuple[bool, str]:
