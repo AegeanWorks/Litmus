@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `60`
-- **Total Classes**: `72`
-- **Total Top-Level Functions**: `290`
-- **Total Class Methods**: `207`
-- **Total Source Lines**: `17453`
+- **Total Python Modules**: `61`
+- **Total Classes**: `78`
+- **Total Top-Level Functions**: `292`
+- **Total Class Methods**: `218`
+- **Total Source Lines**: `17645`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`60` module(s))
+- **Indexed**: python (`61` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -1093,6 +1093,36 @@
 **Functions:**
 - `def _table()`
 - `def _make_pack(root, doi, tier)`
+
+---
+
+### [`tests/test_v28_review_fixes.py`](tests/test_v28_review_fixes.py)
+> *Offline tests for v28: verifier and ledger hardening from review findings.*
+
+**Size**: `192` lines
+
+**Classes:**
+- `class TestDuplicatePatternCodeBinding`
+  - Method `.test_duplicate_pattern_must_match_code()`
+- `class TestCitationRetractionNotices`
+  - Method `._finding(notices)`
+  - Method `.test_empty_or_unrelated_notices_do_not_verify()`
+  - Method `.test_retraction_notice_verifies()`
+- `class TestChi2DoubledCandidate`
+  - Method `.test_chi2_df1_one_doubled_p_candidate_roundtrips()`
+- `class TestPrngHardening`
+  - Method `._finding(reported, proof_patch)`
+  - Method `.test_sorted_branch_requires_distinct_stream_values()`
+  - Method `.test_nan_slope_does_not_verify()`
+- `class TestCorruptPackAndLedgerHandling`
+  - Method `.test_corrupt_pack_files_return_failure_without_crashing()`
+  - Method `.test_history_rejects_non_object_lines_and_zero_byte()`
+- `class TestReportMalformedVerdicts`
+  - Method `.test_non_dict_paper_or_finding_counts_as_malformed()`
+
+**Functions:**
+- `def _table(headers, rows)`
+- `def _verify(finding, proof)`
 
 ---
 
