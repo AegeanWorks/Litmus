@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from decimal import Decimal
@@ -11,6 +12,7 @@ from litmus.parse import extract_numeric_column, is_auxiliary_header, is_summary
 
 _TRIVIAL_VALUES = frozenset({Decimal("0"), Decimal("1"), Decimal("-1"), Decimal("100")})
 WIDE_TABLE_REVIEW_COLUMNS = 32
+CROSS_TABLE_COLLAPSE_THRESHOLD = 5
 _INDEX_HEADER_RE = re.compile(
     r"^(?:#|id|index|rank|s\.?\s*no\.?|serial(?:\s*(?:no\.?|number))?|no\.)$",
     re.IGNORECASE,
@@ -278,6 +280,7 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
 
     total_pairs = len(columns) * (len(columns) - 1) // 2
     findings: list[Finding] = []
+    cross_groups: dict[tuple[int, int, str], list[Finding]] = {}
     seen_cross: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
     for i in range(len(columns)):
         for j in range(i + 1, len(columns)):
@@ -318,5 +321,35 @@ def detect_duplicate_blocks(tables: tuple[PaperTable, ...]) -> list[Finding]:
                 if key in seen_cross:
                     continue
                 seen_cross.add(key)
-            findings.append(hit)
+                group_key = (min(table_a, table_b), max(table_a, table_b), hit.code)
+                cross_groups.setdefault(group_key, []).append(hit)
+            else:
+                findings.append(hit)
+
+    for (table_a, table_b, code), group in cross_groups.items():
+        if len(group) <= CROSS_TABLE_COLLAPSE_THRESHOLD:
+            findings.extend(group)
+            continue
+        rep = group[0]
+        label_a = tables[table_a].table_id
+        label_b = tables[table_b].table_id
+        findings.append(
+            dataclasses.replace(
+                rep,
+                location=(
+                    f"{rep.location} (+{len(group) - 1} more matching column pairs "
+                    f"between {label_a} and {label_b})"
+                ),
+                summary=(
+                    f"{len(group)} duplicate numeric column pairs between {label_a} and "
+                    f"{label_b} ({code}); representative: {rep.summary}"
+                ),
+                proof={
+                    **rep.proof,
+                    "collapsed_column_pairs": len(group),
+                    "collapsed_code": code,
+                    "collapsed_sample_locations": [item.location for item in group[:5]],
+                },
+            )
+        )
     return findings

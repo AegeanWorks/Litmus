@@ -6,14 +6,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `43`
-- **Total Classes**: `56`
-- **Total Top-Level Functions**: `232`
-- **Total Class Methods**: `146`
-- **Total Source Lines**: `13667`
+- **Total Python Modules**: `44`
+- **Total Classes**: `57`
+- **Total Top-Level Functions**: `233`
+- **Total Class Methods**: `149`
+- **Total Source Lines**: `13810`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`43` module(s))
+- **Indexed**: python (`44` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -97,7 +97,7 @@
 ### [`src/litmus/detectors/duplicates.py`](src/litmus/detectors/duplicates.py)
 > *Pairwise duplicate / copy-paste numeric block detector across table columns.*
 
-**Size**: `322` lines
+**Size**: `355` lines
 
 **Functions:**
 - `def _is_index_header(name)`
@@ -776,6 +776,22 @@
 - `def _png_bytes(arr)`
 - `def _make_texture(height, width, seed)`
 - `def _paper()`
+
+---
+
+### [`tests/test_v14_duplicate_collapse.py`](tests/test_v14_duplicate_collapse.py)
+> *Offline tests for v14: collapse floods of cross-table duplicate column pairs.*
+
+**Size**: `110` lines
+
+**Classes:**
+- `class TestCrossTableFloodCollapse`
+  - Method `.test_many_identical_columns_between_two_tables_collapse_to_one()`
+  - Method `.test_small_cross_table_overlap_stays_as_individual_findings()`
+  - Method `.test_same_table_duplicates_are_unaffected()`
+
+**Functions:**
+- `def _columns(count)`
 
 ---
 

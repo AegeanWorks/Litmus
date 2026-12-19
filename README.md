@@ -128,10 +128,13 @@ GRIM + GRIMMER count as one class).
   combination. JATS tables record body `colspan` span groups so columns filled by one merged cell are
   not compared as independent duplicate columns. Wide tables with more than 32 numeric columns treat
   all duplicate findings as `NEEDS_HUMAN_REVIEW` because feature matrices (e.g. k-mer/vector tables)
-  can contain redundant computed columns. Cross-table comparisons involving PDF tables that still
-  have generic `col_*` headers are skipped because shared correlation-matrix prefixes cannot be
-  column-aligned across documents; same-table comparisons and PDF tables with recovered headers
-  still compare normally.
+  can contain redundant computed columns. When more than 5 duplicate column pairs occur between the
+  same two tables (for example a supplementary workbook uploaded twice), they collapse into one
+  review finding recording `collapsed_column_pairs`, `collapsed_sample_locations`, and a verifiable
+  representative pair instead of emitting hundreds of individual findings. Cross-table comparisons
+  involving PDF tables that still have generic `col_*` headers are skipped because shared
+  correlation-matrix prefixes cannot be column-aligned across documents; same-table comparisons and
+  PDF tables with recovered headers still compare normally.
 
 Example `jobs.json`:
 ```json

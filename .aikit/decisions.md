@@ -16,13 +16,13 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-10 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+11 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
 - **ledger** (1): 6
-- **other** (6): 2, 4, 5, 7, 9, 10
+- **other** (7): 2, 4, 5, 7, 9, 10, 11
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -96,3 +96,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-009 left three follow-ups: resampling-tolerant clone matching, cross-image shifted matching at differing canvas pixel scales, and periodic large-corpus PDF audits. A live 12-paper PLOS One 2023-2024 audit exposed two false-positive VERIFIED_ANOMALY classes: a JATS Table 3 whose data cells carried `colspan` values (our grid expansion duplicated those cells into identical columns), and a 256-column supplementary k-mer vector table where two distinct k-mer columns had identical computed values (12 verified packs), while also showing that the 160px clone grid missed smaller/differently scaled regions and recomputed image FFTs per tile.
 - **Decision**: Raise `CLONE_GRID_MAX_SIDE` from 160 to 256. Add a reusable `_NccEngine` (single FFT of the search grid plus integral images) and replace `mgrid` overlap masks with rectangle slices in `_match_clone_tile`. Add common-spacing grid resampling for cross-image pairs whose pixel scales differ: resample both grids to `max(spacing_a, spacing_b)` and match in both directions with `scale_normalized=True` (thresholds NCC >= 0.96, grid MAE <= 8.0, peak margin >= 0.08, location suffix `:normalized`); same-scale pairs keep the strict thresholds. Add within-image rescaled clone scanning (`IMAGE_RESCALED_CLONE`, review-only) over a complete non-overlapping 32px tiling of the grid and scales `(0.67, 0.75, 0.85, 1.2, 1.33, 1.5)`, requiring NCC >= 0.97, grid MAE <= 8.0, peak margin >= 0.05 and disjoint source/match rectangles. Extend `reproduce.py` fail-closed verification for the normalized and rescaled proof schemas. Add `PaperTable.span_groups`: `jats.py` records `colspan` ranges from body rows containing a plain numeric cell and unions the covered columns; `detectors/duplicates.py` skips comparing two columns that came from the same span group. Add `WIDE_TABLE_REVIEW_COLUMNS = 32`: tables with more than 32 numeric columns downgrade same-table duplicate findings to `NEEDS_HUMAN_REVIEW`.
 - **Consequences**: The live PLOS One 2023-2024 cache replay drops from 13 false `VERIFIED_ANOMALY` packs to 0 verified findings while preserving 302 review candidates (298 duplicate, 4 image). The cached 12-paper PDF/image replay remains at 25 review findings (0 verified) in 34.3s. 7 new v13 tests (rescaled clone, canvas-normalized clone, unrelated textures, JATS colspan span groups, wide/narrow table review guards) bring the suite to 126 tests. Remaining follow-ups: collapsing very large cross-table identical-column floods into table-pair summaries, rotation/affine-tolerant image matching, and recurring scheduled corpus audits.
+
+### ADR-011: Collapse cross-table duplicate-column floods into one verifiable summary finding
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-010 left "collapse very large cross-table identical-column floods into table-pair summaries" as a follow-up. A PLOS One 2023-2024 cache replay after the wide-table guard still emitted 302 review findings, mostly 267 column-pair findings where two copies of the same k-mer vector workbook (`10.1371/journal.pone.0306608`) shared nearly every one of 256 feature columns, plus a 19-column duplicate pair between two data files in `10.1371/journal.pone.0315748`.
+- **Decision**: In `detectors/duplicates.py`, collect deduplicated cross-table hits into groups keyed by `(min(table_a, table_b), max(table_a, table_b), code)`. Below or at `CROSS_TABLE_COLLAPSE_THRESHOLD = 5` the individual findings are emitted as before. Above the threshold, emit one representative finding via `dataclasses.replace` whose location appends `(+N-1 more matching column pairs ...)`, whose summary states the total pair count and representative detail, and whose proof adds `collapsed_column_pairs`, `collapsed_code`, and up to five `collapsed_sample_locations` while keeping the representative `values_a`/`values_b` pair so fail-closed `reproduce.py` verification still passes unchanged.
+- **Consequences**: The PLOS One 2023-2024 cache replay drops from 302 to 35 total findings (31 duplicate review, 4 image review; 0 verified), and the 256-column duplicated-workbook paper drops from 267 to 18 findings (two collapsed 250/6-column table-pair summaries plus remaining same-table and small-group findings). Cached 12-paper PDF/image replay is unaffected. 3 new v14 tests cover collapse above threshold, unchanged behavior at threshold, and untouched same-table verification; suite is 129 tests.
