@@ -1040,6 +1040,7 @@ def run_batch(
     seed_max: int | None = None,
     resume: bool = False,
     progress_cb: ProgressCallback | None = None,
+    history_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run multiple independent sweep queries concurrently in isolated output subdirectories."""
     worker_count = normalize_workers(workers)
@@ -1076,6 +1077,19 @@ def run_batch(
             )
             job_seed_max = _job_seed_max_option(options, seed_max)
             job_resume = bool(options.get("resume", resume))
+            raw_history = options.get("history")
+            if raw_history is not None:
+                if not isinstance(raw_history, str) or not raw_history.strip():
+                    raise ValueError(
+                        f"Batch job {job_id!r} has invalid history={raw_history!r}\n"
+                        "Why: a job-level history path must be a non-empty string.\n"
+                        "Fix: set 'history' to a file path such as 'findings/job.jsonl'."
+                    )
+                job_history: Path | None = Path(raw_history)
+            elif history_dir is not None:
+                job_history = Path(history_dir) / f"{job_id}.litmus_history.jsonl"
+            else:
+                job_history = None
 
             def _job_progress(event: dict[str, Any]) -> None:
                 if progress_cb is not None:
@@ -1106,6 +1120,7 @@ def run_batch(
                 seed_max=job_seed_max,
                 resume=job_resume,
                 progress_cb=_job_progress if progress_cb is not None else None,
+                history_path=job_history,
             )
         except Exception as exc:
             return {
@@ -1115,6 +1130,7 @@ def run_batch(
                 "status": "failed",
                 "error": f"{type(exc).__name__}: {exc}",
                 "summary": None,
+                "history_path": None,
             }
         return {
             "job_id": job_id,
@@ -1123,6 +1139,7 @@ def run_batch(
             "status": "ok",
             "error": None,
             "summary": summary,
+            "history_path": str(job_history) if job_history is not None else None,
         }
 
     if worker_count <= 1 or len(normalized) <= 1:

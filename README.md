@@ -44,7 +44,7 @@ PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --workers 4 -
 PYTHONPATH=src python -m litmus.cli sweep --source ncbi --limit 10 --workers 4 --executor process --resume --progress --seed-max 200 --check-images --require-corroboration
 
 # Run multiple independent queries concurrently from a JSON manifest (shared cache, isolated <out>/<id> dirs)
-PYTHONPATH=src python -m litmus.cli batch jobs.json --workers 4 --executor thread --resume --progress
+PYTHONPATH=src python -m litmus.cli batch jobs.json --workers 4 --executor thread --resume --progress --history-dir history
 ```
 
 `litmus sweep` also fetches publisher-hosted supplementary tables directly from JATS hrefs for PLOS
@@ -89,7 +89,8 @@ duplicates, statcheck) without bibliography verification.
   `run_batch`.
 - `--history PATH` records every finding from audited papers into the append-only verdict history
   ledger (the summary's `history_entries` reports how many rows were appended); summarize it with
-  `litmus history PATH`.
+  `litmus history PATH`. In `batch`, `--history-dir DIR` gives each job its own ledger at
+  `<DIR>/<job_id>.litmus_history.jsonl`, and a manifest job can set `"history": "path"` to override it.
 
 ### Corroboration scoring
 Every finding carries `evidence_class` (`numeric_impossibility`, `synthetic_sequence`,

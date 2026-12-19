@@ -338,6 +338,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
             seed_max=args.seed_max,
             resume=args.resume,
             progress_cb=_progress_callback(args.progress),
+            history_dir=Path(args.history_dir) if args.history_dir else None,
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
@@ -594,6 +595,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--progress",
         action="store_true",
         help="Print one JSON progress event per line to stderr (includes job_id)",
+    )
+    p_batch.add_argument(
+        "--history-dir",
+        default=None,
+        help="Write per-job verdict history ledgers to <dir>/<job_id>.litmus_history.jsonl",
     )
     p_batch.set_defaults(func=_cmd_batch)
 

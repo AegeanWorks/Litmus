@@ -16,12 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-17 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+18 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
-- **ledger** (3): 6, 16, 17
+- **ledger** (4): 6, 16, 17, 18
 - **license** (1): 13
 - **other** (10): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15
 - **state** (2): 3, 8
@@ -146,3 +146,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-016 left wiring history recording into multi-paper sweeps as a follow-up. `sweep` emitted per-paper JSON findings without stable finding ids or persistent history, so recurring sweep findings could not be tracked across runs.
 - **Decision**: In `sweep.py`, compute `compute_finding_id` for every finding in an audited paper and include `finding_id` and the written pack directory name (`pack`, empty for findings outside the allowed tiers) in each finding summary; also expose `journal` and `year` on audited paper results. Add `record_sweep_history(paper_results, history_path)` which converts audited-paper findings (skipping `already_retracted` papers) into history entries and appends them in one durable batch via the new `AuditHistory.append_entries` / `build_history_entry` helpers in `history.py`. Add `run_sweep(..., history_path=None)` with `history_entries` in the summary, and a `sweep --history PATH` CLI flag.
 - **Consequences**: Sweeps can feed the same JSONL history ledger as `audit-table` and `audit-image`, and repeated sweeps record repeated finding ids for `litmus history` summaries. 3 new v19 tests cover audited vs already-retracted papers, pack-name capture, empty histories, and the CLI flag; suite is 148 tests. Batch manifests do not yet forward `--history` per job.
+
+### ADR-018: Per-job history ledgers in batch runs
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-017 left batch manifests without history forwarding. Concurrent batch jobs must not append to one shared ledger file without coordination, so each job needs its own ledger path.
+- **Decision**: Add `run_batch(..., history_dir: Path | None = None)` which gives each job a ledger at `<history_dir>/<job_id>.litmus_history.jsonl`; a manifest job may set `"history": "path"` to override, and a non-string/empty value fails that job with a `Why:`/`Fix:` error without affecting other jobs. Each job result includes `history_path` (or `null`), and the per-job `run_sweep` summary carries `history_entries`. Add `batch --history-dir DIR` to the CLI. Each job writes its own file, so concurrent batch threads never contend on one history ledger.
+- **Consequences**: Batch runs record findings per job with isolated, readable ledgers. 4 new v20 tests cover history-dir per-job paths with verified findings, manifest overrides, invalid job history errors, and the CLI flag; suite is 152 tests. Remaining future work: a combined cross-job history summary command and recurring scheduled corpus audits.

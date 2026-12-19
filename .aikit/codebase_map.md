@@ -11,7 +11,7 @@
 - **Total Classes**: `64`
 - **Total Top-Level Functions**: `258`
 - **Total Class Methods**: `172`
-- **Total Source Lines**: `15421`
+- **Total Source Lines**: `15444`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`50` module(s))
@@ -48,7 +48,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `612` lines
+**Size**: `618` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -411,7 +411,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `1144` lines
+**Size**: `1161` lines
 
 **Functions:**
 - `def _has_integer_scale_evidence(text)`
@@ -442,7 +442,7 @@
 - `def _normalize_batch_jobs(jobs)`
 - `def _job_int_option(job, key, default)`
 - `def _job_seed_max_option(job, default)`
-- `def run_batch(jobs, *, cache_dir, out_dir, workers, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, executor, check_images, require_corroboration, seed_max, resume, progress_cb)` - *Run multiple independent sweep queries concurrently in isolated output subdirectories.*
+- `def run_batch(jobs, *, cache_dir, out_dir, workers, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, executor, check_images, require_corroboration, seed_max, resume, progress_cb, history_dir)` - *Run multiple independent sweep queries concurrently in isolated output subdirectories.*
 
 ---
 
