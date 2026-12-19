@@ -24,6 +24,7 @@ def _configure_stdio() -> None:
 def _cmd_audit_table(args: argparse.Namespace) -> int:
     from litmus.detectors import detect_duplicate_blocks, detect_prng_in_table
     from litmus.evidence import write_evidence_pack
+    from litmus.history import AuditHistory
     from litmus.models import PaperDocument
     from litmus.parse import load_tables_from_path
     from litmus.render import render_evidence_card
@@ -60,6 +61,8 @@ def _cmd_audit_table(args: argparse.Namespace) -> int:
         if args.render_card:
             render_evidence_card(pack_dir)
         packs.append(str(pack_dir))
+    if args.history:
+        AuditHistory(Path(args.history)).record_paper(paper, findings, packs=packs)
 
     print(
         json.dumps(
@@ -75,6 +78,7 @@ def _cmd_audit_image(args: argparse.Namespace) -> int:
 
     from litmus.detectors.images import build_paper_image, detect_image_anomalies
     from litmus.evidence import write_evidence_pack
+    from litmus.history import AuditHistory
     from litmus.models import PaperDocument
     from litmus.render import render_evidence_card
     from litmus.xthreads import draft_thread_for_pack
@@ -125,6 +129,8 @@ def _cmd_audit_image(args: argparse.Namespace) -> int:
         if args.render_card:
             render_evidence_card(pack_dir)
         packs.append(str(pack_dir))
+    if args.history:
+        AuditHistory(Path(args.history)).record_paper(paper, findings, packs=packs)
 
     print(
         json.dumps(
@@ -137,6 +143,19 @@ def _cmd_audit_image(args: argparse.Namespace) -> int:
             indent=2,
         )
     )
+    return 0
+
+
+def _cmd_history(args: argparse.Namespace) -> int:
+    from litmus.history import load_history, summarize_history
+
+    try:
+        entries = load_history(Path(args.path))
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    summary = summarize_history(entries, tier=args.tier)
+    print(json.dumps(summary, indent=2))
     return 0
 
 
@@ -361,6 +380,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument(
         "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
     )
+    p_audit.add_argument(
+        "--history", default=None, help="Append findings to an audit verdict history ledger"
+    )
     p_audit.set_defaults(func=_cmd_audit_table)
 
     p_image = sub.add_parser(
@@ -376,7 +398,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_image.add_argument(
         "--render-card", action="store_true", help="Render 1200x675 PNG evidence card"
     )
+    p_image.add_argument(
+        "--history", default=None, help="Append findings to an audit verdict history ledger"
+    )
     p_image.set_defaults(func=_cmd_audit_image)
+
+    p_history = sub.add_parser(
+        "history", help="Summarize an append-only audit verdict history ledger."
+    )
+    p_history.add_argument("path", help="Path to a .litmus_history.jsonl ledger")
+    p_history.add_argument(
+        "--tier",
+        choices=("VERIFIED_ANOMALY", "NEEDS_HUMAN_REVIEW"),
+        default=None,
+        help="Only summarize entries at this confidence tier",
+    )
+    p_history.set_defaults(func=_cmd_history)
 
     p_verify = sub.add_parser("verify", help="Verify an evidence pack offline via reproduce.py.")
     p_verify.add_argument("pack_dir", help="Path to an evidence pack directory")

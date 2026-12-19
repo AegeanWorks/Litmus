@@ -24,6 +24,10 @@ PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/exampl
 # Audit one or more supplementary images for duplicated or cloned regions and emit verifiable packs
 PYTHONPATH=src python -m litmus.cli audit-image supp_fig1.png supp_fig2.png --doi 10.1038/example --title "Paper Title" --journal "Nature" --year 2026 --render-card
 
+# Append audit findings to a persistent verdict history ledger and summarize it later
+PYTHONPATH=src python -m litmus.cli audit-table supp_s1.csv --doi 10.1038/example --title "Paper Title" --history .litmus_history.jsonl
+PYTHONPATH=src python -m litmus.cli history .litmus_history.jsonl --tier VERIFIED_ANOMALY
+
 # Independently verify an evidence pack offline (checks pack provenance anchors and recomputes the finding)
 PYTHONPATH=src python -m litmus.cli verify findings/<finding_id>
 
@@ -200,6 +204,7 @@ litmus/
 │       ├── jats.py           <- Namespace-safe JATS XML rowspan/colspan table (with span groups), citation, and stat-claim extractor
 │       ├── sweep_state.py    <- Append-only JSONL sweep checkpoint (query/source keyed) and progress event helpers
 │       ├── sweep_executor.py <- Thread/process worker execution with checkpoint resume, deterministic order, progress events
+│       ├── history.py        <- Append-only audit verdict history ledger (JSONL) with unique/repeated finding summaries
 │       ├── sweep.py          <- Fixed-window discovery -> retraction gate -> JATS/supplements/images -> corroboration -> packs & batch engine
 │       ├── detectors/
 │       │   ├── __init__.py   <- Detector exports
@@ -212,7 +217,7 @@ litmus/
 │       ├── evidence.py       <- Reproducible Evidence Pack builder + fail-closed offline reproduce.py & provenance anchors (incl. R PRNG & image rules)
 │       ├── render.py         <- Dark-theme atomic-write 1200x675 AegeanWorks PNG evidence card renderer
 │       ├── xthreads.py       <- Weighted 280-char counter, neutral-phrasing tone linter, approval queue
-│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, verify, thread-approve, check-doi, sweep, batch)
+│       └── cli.py            <- Fast lazy-import CLI (audit-table, audit-image, history, verify, thread-approve, check-doi, sweep, batch)
 ├── tests/                    <- Offline unit & end-to-end tests
 ├── demo.py                   <- AI-compat scripted drive (WORLD-DELTA lines)
 ├── inventory.py              <- AI-compat control inventory

@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `47`
-- **Total Classes**: `60`
-- **Total Top-Level Functions**: `249`
-- **Total Class Methods**: `160`
-- **Total Source Lines**: `14844`
+- **Total Python Modules**: `49`
+- **Total Classes**: `63`
+- **Total Top-Level Functions**: `255`
+- **Total Class Methods**: `168`
+- **Total Source Lines**: `15234`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`47` module(s))
+- **Indexed**: python (`49` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -34,7 +34,7 @@
 ### [`inventory.py`](inventory.py)
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
-**Size**: `11` lines
+**Size**: `12` lines
 
 ---
 
@@ -48,12 +48,13 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `571` lines
+**Size**: `608` lines
 
 **Functions:**
 - `def _configure_stdio()`
 - `def _cmd_audit_table(args)`
 - `def _cmd_audit_image(args)`
+- `def _cmd_history(args)`
 - `def _cmd_verify(args)`
 - `def _cmd_thread_approve(args)`
 - `def _cmd_check_doi(args)`
@@ -223,6 +224,24 @@
 - `def _render_reproduce_script(*, finding_id, doi, finding, data_payload, data_sha256)` - *Generate a standalone, stdlib-only offline verification script.*
 - `def write_evidence_pack(out_root, paper, finding)` - *Write a complete self-contained Evidence Pack for a single finding.*
 - `def verify_evidence_pack(pack_dir, *, timeout)` - *Verify pack provenance anchors and execute reproduce.py offline.*
+
+---
+
+### [`src/litmus/history.py`](src/litmus/history.py)
+> *Append-only audit verdict history ledger and summaries.*
+
+**Size**: `176` lines
+
+**Classes:**
+- `class AuditHistory` - *Append-only JSONL ledger of audited findings keyed by finding id.*
+  - Method `.__init__(path, *, create)`
+  - Method `._ensure_header()`
+  - Method `.record_paper(paper, findings, *, packs, recorded_at)` - *Append one finding entry per finding durably; returns rows appended.*
+
+**Functions:**
+- `def _utc_now()`
+- `def load_history(path)` - *Read finding entries from a history ledger, rejecting corrupt mid-file lines.*
+- `def summarize_history(entries, *, tier)` - *Summarize ledger entries with unique/repeated finding tracking and code counts.*
 
 ---
 
@@ -856,6 +875,26 @@
 **Functions:**
 - `def _texture(height, width, seed)`
 - `def _write_png(path, arr)`
+
+---
+
+### [`tests/test_v18_history.py`](tests/test_v18_history.py)
+> *Offline tests for v18: append-only audit verdict history ledger and CLI.*
+
+**Size**: `176` lines
+
+**Classes:**
+- `class TestAuditHistory`
+  - Method `.test_record_and_summarize_unique_and_repeated_findings()`
+  - Method `.test_tier_filter_narrows_summary()`
+  - Method `.test_load_rejects_missing_or_corrupt_ledger()`
+  - Method `.test_cli_history_reads_ledger_and_missing_returns_usage_error()`
+- `class TestAuditImageHistoryIntegration`
+  - Method `.test_audit_image_records_findings_in_history()`
+
+**Functions:**
+- `def _finding(location)`
+- `def _paper(doi)`
 
 ---
 

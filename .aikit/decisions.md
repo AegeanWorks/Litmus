@@ -16,12 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-15 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+16 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
-- **ledger** (1): 6
+- **ledger** (2): 6, 16
 - **license** (1): 13
 - **other** (10): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15
 - **state** (2): 3, 8
@@ -132,3 +132,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: Image forensics was only reachable through `litmus sweep --check-images`, which requires network discovery and a full paper record. Users with local supplementary figures had no way to run the image detectors, emit verifiable Evidence Packs, or draft threads directly, unlike the existing `audit-table` command.
 - **Decision**: Add a `litmus audit-image <paths...> --doi --title [--journal --year --out --render-card]` subcommand in `cli.py`. It reads each image file, builds deterministic `PaperImage` records with SHA-256 file hashes, runs `detect_image_anomalies` across the whole set (enabling cross-image byte/pixel/dHash/block/shifted/orientation/affine comparisons), writes an Evidence Pack and thread draft for every finding, optionally renders the PNG card, and prints a JSON summary with `images_count`, `findings_count`, and `packs`. Missing or undecodable files return usage exit code 2 with `Why:`/`Fix:` guidance. Register the command in `inventory.py` and document it in the README quick usage.
 - **Consequences**: Local image audits are one command and their packs verify offline like sweep-generated packs. 3 new v17 tests cover a rotated-clone audit with offline pack verification, a missing-file usage error, and unrelated images producing no findings; suite is 140 tests. Remaining future work: recurring scheduled corpus audits and persistent audit verdict history.
+
+### ADR-016: Persistent audit verdict history ledger and `litmus history` command
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-015 left persistent audit verdict history as a follow-up. Audits emitted one-shot JSON summaries and packs, so there was no durable record of which findings had been seen before, when they first/last appeared, or whether the same finding recurred across runs.
+- **Decision**: Add `src/litmus/history.py` with `AuditHistory(path)` writing an append-only JSONL ledger (schema header line + one `finding` entry per finding with UTC `recorded_at`, `finding_id` from the existing evidence hash, DOI/title/journal/year, detector, code, tier, location, summary and pack directory name), flushed and fsynced per batch. `load_history` rejects missing, headerless or corrupt mid-file ledgers with `Why:`/`Fix:` errors (tolerating a truncated final line), and `summarize_history` reports entry/unique/repeated counts, repeated finding ids, by-code/by-tier counts, verified findings, and first/last seen timestamps, optionally filtered by tier. Add `--history PATH` to `audit-table` and `audit-image` and a `litmus history <ledger> [--tier ...]` CLI command printing the JSON summary (exit 2 with guidance on ledger errors). Register the command in `inventory.py` and document it in the README.
+- **Consequences**: Audits can be tracked over time and recurring findings are detected by stable finding ids, with corrupt ledgers failing closed. 5 new v18 tests cover recording/summarizing unique vs repeated findings, tier filtering, corrupt/missing ledger rejection, the CLI summary and usage error, and audit-image history integration; suite is 145 tests. Remaining future work: recurring scheduled corpus audits and wiring history recording into multi-paper sweeps.
