@@ -23,7 +23,7 @@ from litmus.detectors import (
 )
 from litmus.detectors.citations import evaluate_citation
 from litmus.detectors.prng import default_seed_bank
-from litmus.evidence import write_evidence_pack
+from litmus.evidence import compute_finding_id, write_evidence_pack
 from litmus.ingest import (
     ContentCache,
     FetchFn,
@@ -651,7 +651,14 @@ def audit_paper_from_epmc_record(
         allowed_tiers.add(ConfidenceTier.NEEDS_HUMAN_REVIEW)
 
     packs: list[str] = []
-    for finding in findings:
+    finding_pack_names = [""] * len(findings)
+    finding_ids = [
+        compute_finding_id(
+            paper_doc.doi, finding.detector, finding.location, finding.proof
+        )
+        for finding in findings
+    ]
+    for idx, finding in enumerate(findings):
         if finding.tier not in allowed_tiers:
             continue
         pack_dir = write_evidence_pack(out_root, paper_doc, finding)
@@ -662,11 +669,14 @@ def audit_paper_from_epmc_record(
         if render_card:
             render_evidence_card(pack_dir)
         packs.append(str(pack_dir))
+        finding_pack_names[idx] = pack_dir.name
 
     return {
         "doi": doi,
         "pmcid": pmcid,
         "title": title,
+        "journal": journal,
+        "year": year,
         "status": "audited",
         "retraction_notices": [],
         "tables_count": len(all_tables),
@@ -683,15 +693,19 @@ def audit_paper_from_epmc_record(
         },
         "findings": [
             {
+                "finding_id": fid,
                 "detector": f.detector,
                 "code": f.code,
                 "tier": f.tier.value,
                 "location": f.location,
                 "summary": f.summary,
                 "public_eligible": f.public_eligible,
+                "pack": pack_name,
                 **meta,
             }
-            for f, meta in zip(findings, corroboration_meta)
+            for f, meta, fid, pack_name in zip(
+                findings, corroboration_meta, finding_ids, finding_pack_names
+            )
         ],
         "packs": packs,
         "warnings": warnings,
@@ -795,6 +809,38 @@ def _process_audit_payload(
     return audit_paper_from_epmc_record(record, cache, Path(out_dir_str), **options)
 
 
+def record_sweep_history(
+    paper_results: list[dict[str, Any]], history_path: Path
+) -> int:
+    """Append audited-paper findings to the verdict history ledger; returns entries written."""
+    from litmus.history import AuditHistory, build_history_entry
+
+    timeline = []
+    for res in paper_results:
+        if res.get("status") != "audited":
+            continue
+        for finding in res.get("findings", []):
+            timeline.append(
+                build_history_entry(
+                    finding_id=str(finding.get("finding_id") or ""),
+                    doi=str(res.get("doi") or ""),
+                    title=str(res.get("title") or ""),
+                    journal=str(res.get("journal") or ""),
+                    year=res.get("year"),
+                    detector=str(finding.get("detector") or ""),
+                    code=str(finding.get("code") or ""),
+                    tier=str(finding.get("tier") or ""),
+                    location=str(finding.get("location") or ""),
+                    summary=str(finding.get("summary") or ""),
+                    pack=str(finding.get("pack") or ""),
+                )
+            )
+    AuditHistory(Path(history_path)).append_entries(
+        [json.dumps(entry, ensure_ascii=False) for entry in timeline]
+    )
+    return len(timeline)
+
+
 def run_sweep(
     query: str,
     *,
@@ -819,6 +865,7 @@ def run_sweep(
     resume: bool = False,
     state_path: Path | None = None,
     progress_cb: ProgressCallback | None = None,
+    history_path: Path | None = None,
 ) -> dict[str, Any]:
     """Search open-access literature and audit matching papers with optional concurrency/resume."""
     worker_count = normalize_workers(workers)
@@ -879,6 +926,10 @@ def run_sweep(
         progress_cb=progress_cb,
     )
 
+    history_entries = 0
+    if history_path is not None:
+        history_entries = record_sweep_history(paper_results, Path(history_path))
+
     all_packs = [p for res in paper_results for p in res["packs"]]
     verified_findings = [
         {"doi": res["doi"], "pmcid": res["pmcid"], **finding}
@@ -901,6 +952,7 @@ def run_sweep(
         "workers": worker_count,
         "executor": executor_name,
         "resumed_papers": resumed_count,
+        "history_entries": history_entries,
         "packs": all_packs,
         "papers": paper_results,
     }

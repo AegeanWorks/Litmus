@@ -56,28 +56,67 @@ class AuditHistory:
             pack_name = ""
             if idx < len(packs):
                 pack_name = Path(str(packs[idx])).name
-            entry = {
-                "type": "finding",
-                "schema_version": HISTORY_SCHEMA_VERSION,
-                "recorded_at": timestamp,
-                "finding_id": finding_id,
-                "doi": paper.doi,
-                "title": paper.title,
-                "journal": paper.journal,
-                "year": paper.year,
-                "detector": finding.detector,
-                "code": finding.code,
-                "tier": finding.tier.value,
-                "location": finding.location,
-                "summary": finding.summary,
-                "pack": pack_name,
-            }
+            entry = build_history_entry(
+                finding_id=finding_id,
+                doi=paper.doi,
+                title=paper.title,
+                journal=paper.journal,
+                year=paper.year,
+                detector=finding.detector,
+                code=finding.code,
+                tier=finding.tier.value,
+                location=finding.location,
+                summary=finding.summary,
+                pack=pack_name,
+                recorded_at=timestamp,
+            )
             lines.append(json.dumps(entry, ensure_ascii=False))
+        self.append_entries(lines)
+        return len(lines)
+
+    def append_entries(self, serialized: Sequence[str]) -> None:
+        """Append pre-serialized finding entries durably (used by audit and sweep recording)."""
+        if not serialized:
+            return
+        self._ensure_header()
         with self.path.open("a", encoding="utf-8") as handle:
-            handle.write("\n".join(lines) + "\n")
+            handle.write("\n".join(serialized) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        return len(lines)
+
+
+def build_history_entry(
+    *,
+    finding_id: str,
+    doi: str,
+    title: str,
+    journal: str,
+    year: int | None,
+    detector: str,
+    code: str,
+    tier: str,
+    location: str,
+    summary: str,
+    pack: str = "",
+    recorded_at: str | None = None,
+) -> dict[str, Any]:
+    """Build one finding entry dict with a UTC timestamp."""
+    return {
+        "type": "finding",
+        "schema_version": HISTORY_SCHEMA_VERSION,
+        "recorded_at": recorded_at or _utc_now(),
+        "finding_id": finding_id,
+        "doi": doi,
+        "title": title,
+        "journal": journal,
+        "year": year,
+        "detector": detector,
+        "code": code,
+        "tier": tier,
+        "location": location,
+        "summary": summary,
+        "pack": pack,
+    }
 
 
 def load_history(path: Path) -> list[dict[str, Any]]:

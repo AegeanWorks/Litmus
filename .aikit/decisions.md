@@ -16,12 +16,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-16 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+17 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (2): 1, 6
-- **ledger** (2): 6, 16
+- **ledger** (3): 6, 16, 17
 - **license** (1): 13
 - **other** (10): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15
 - **state** (2): 3, 8
@@ -139,3 +139,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-015 left persistent audit verdict history as a follow-up. Audits emitted one-shot JSON summaries and packs, so there was no durable record of which findings had been seen before, when they first/last appeared, or whether the same finding recurred across runs.
 - **Decision**: Add `src/litmus/history.py` with `AuditHistory(path)` writing an append-only JSONL ledger (schema header line + one `finding` entry per finding with UTC `recorded_at`, `finding_id` from the existing evidence hash, DOI/title/journal/year, detector, code, tier, location, summary and pack directory name), flushed and fsynced per batch. `load_history` rejects missing, headerless or corrupt mid-file ledgers with `Why:`/`Fix:` errors (tolerating a truncated final line), and `summarize_history` reports entry/unique/repeated counts, repeated finding ids, by-code/by-tier counts, verified findings, and first/last seen timestamps, optionally filtered by tier. Add `--history PATH` to `audit-table` and `audit-image` and a `litmus history <ledger> [--tier ...]` CLI command printing the JSON summary (exit 2 with guidance on ledger errors). Register the command in `inventory.py` and document it in the README.
 - **Consequences**: Audits can be tracked over time and recurring findings are detected by stable finding ids, with corrupt ledgers failing closed. 5 new v18 tests cover recording/summarizing unique vs repeated findings, tier filtering, corrupt/missing ledger rejection, the CLI summary and usage error, and audit-image history integration; suite is 145 tests. Remaining future work: recurring scheduled corpus audits and wiring history recording into multi-paper sweeps.
+
+### ADR-017: Record sweep findings in the verdict history ledger
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: ADR-016 left wiring history recording into multi-paper sweeps as a follow-up. `sweep` emitted per-paper JSON findings without stable finding ids or persistent history, so recurring sweep findings could not be tracked across runs.
+- **Decision**: In `sweep.py`, compute `compute_finding_id` for every finding in an audited paper and include `finding_id` and the written pack directory name (`pack`, empty for findings outside the allowed tiers) in each finding summary; also expose `journal` and `year` on audited paper results. Add `record_sweep_history(paper_results, history_path)` which converts audited-paper findings (skipping `already_retracted` papers) into history entries and appends them in one durable batch via the new `AuditHistory.append_entries` / `build_history_entry` helpers in `history.py`. Add `run_sweep(..., history_path=None)` with `history_entries` in the summary, and a `sweep --history PATH` CLI flag.
+- **Consequences**: Sweeps can feed the same JSONL history ledger as `audit-table` and `audit-image`, and repeated sweeps record repeated finding ids for `litmus history` summaries. 3 new v19 tests cover audited vs already-retracted papers, pack-name capture, empty histories, and the CLI flag; suite is 148 tests. Batch manifests do not yet forward `--history` per job.

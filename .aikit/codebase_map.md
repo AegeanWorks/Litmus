@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `49`
-- **Total Classes**: `63`
-- **Total Top-Level Functions**: `255`
-- **Total Class Methods**: `168`
-- **Total Source Lines**: `15234`
+- **Total Python Modules**: `50`
+- **Total Classes**: `64`
+- **Total Top-Level Functions**: `258`
+- **Total Class Methods**: `172`
+- **Total Source Lines**: `15421`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`49` module(s))
+- **Indexed**: python (`50` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -48,7 +48,7 @@
 ### [`src/litmus/cli.py`](src/litmus/cli.py)
 > *Command-line interface for Litmus (lazy imports for fast --help).*
 
-**Size**: `608` lines
+**Size**: `612` lines
 
 **Functions:**
 - `def _configure_stdio()`
@@ -230,16 +230,18 @@
 ### [`src/litmus/history.py`](src/litmus/history.py)
 > *Append-only audit verdict history ledger and summaries.*
 
-**Size**: `176` lines
+**Size**: `215` lines
 
 **Classes:**
 - `class AuditHistory` - *Append-only JSONL ledger of audited findings keyed by finding id.*
   - Method `.__init__(path, *, create)`
   - Method `._ensure_header()`
   - Method `.record_paper(paper, findings, *, packs, recorded_at)` - *Append one finding entry per finding durably; returns rows appended.*
+  - Method `.append_entries(serialized)` - *Append pre-serialized finding entries durably (used by audit and sweep recording).*
 
 **Functions:**
 - `def _utc_now()`
+- `def build_history_entry(*, finding_id, doi, title, journal, year, detector, code, tier, location, summary, pack, recorded_at)` - *Build one finding entry dict with a UTC timestamp.*
 - `def load_history(path)` - *Read finding entries from a history ledger, rejecting corrupt mid-file lines.*
 - `def summarize_history(entries, *, tier)` - *Summarize ledger entries with unique/repeated finding tracking and code counts.*
 
@@ -409,7 +411,7 @@
 ### [`src/litmus/sweep.py`](src/litmus/sweep.py)
 > *End-to-end Europe PMC open-access forensic sweep engine.*
 
-**Size**: `1092` lines
+**Size**: `1144` lines
 
 **Functions:**
 - `def _has_integer_scale_evidence(text)`
@@ -434,7 +436,8 @@
 - `def _discover_ncbi_records(cache, query, limit)`
 - `def _discover_records(cache, query, *, limit, source)`
 - `def _process_audit_payload(payload)` - *Module-level picklable worker for ProcessPoolExecutor.*
-- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, workers, cache, executor, check_images, require_corroboration, seed_max, resume, state_path, progress_cb)` - *Search open-access literature and audit matching papers with optional concurrency/resume.*
+- `def record_sweep_history(paper_results, history_path)` - *Append audited-paper findings to the verdict history ledger; returns entries written.*
+- `def run_sweep(query, *, limit, cache_dir, out_dir, contact_email, offline, render_card, fetcher, max_citations, check_suppl, include_review, source, full_seeds, workers, cache, executor, check_images, require_corroboration, seed_max, resume, state_path, progress_cb, history_path)` - *Search open-access literature and audit matching papers with optional concurrency/resume.*
 - `def _safe_job_id(raw_id, index)`
 - `def _normalize_batch_jobs(jobs)`
 - `def _job_int_option(job, key, default)`
@@ -895,6 +898,22 @@
 **Functions:**
 - `def _finding(location)`
 - `def _paper(doi)`
+
+---
+
+### [`tests/test_v19_sweep_history.py`](tests/test_v19_sweep_history.py)
+> *Offline tests for v19: sweep findings recorded into the verdict history ledger.*
+
+**Size**: `92` lines
+
+**Classes:**
+- `class TestSweepHistory`
+  - Method `.test_record_sweep_history_writes_audited_findings_and_unique_summary()`
+  - Method `.test_record_sweep_history_no_findings_still_creates_valid_ledger()`
+  - Method `.test_cli_sweep_exposes_history_flag()`
+
+**Functions:**
+- `def _paper_result(status, findings)`
 
 ---
 

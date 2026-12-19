@@ -263,6 +263,7 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             resume=args.resume,
             state_path=Path(args.state_file) if args.state_file else None,
             progress_cb=_progress_callback(args.progress),
+            history_path=Path(args.history) if args.history else None,
         )
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
@@ -515,6 +516,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--check-images",
         action="store_true",
         help="Fetch direct supplementary images and run conservative duplicate-image forensics",
+    )
+    p_sweep.add_argument(
+        "--history", default=None, help="Append audited findings to a verdict history ledger"
     )
     p_sweep.set_defaults(func=_cmd_sweep)
 

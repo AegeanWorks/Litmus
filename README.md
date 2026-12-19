@@ -87,6 +87,9 @@ duplicates, statcheck) without bibliography verification.
 - `--progress` prints one JSON event per line to stderr: `sweep_start`, `paper_done` (or
   `paper_resumed`), and `sweep_done`. Library callers can pass `progress_cb=` to `run_sweep` /
   `run_batch`.
+- `--history PATH` records every finding from audited papers into the append-only verdict history
+  ledger (the summary's `history_entries` reports how many rows were appended); summarize it with
+  `litmus history PATH`.
 
 ### Corroboration scoring
 Every finding carries `evidence_class` (`numeric_impossibility`, `synthetic_sequence`,
