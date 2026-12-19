@@ -1,78 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797685381.81242,
-    "completed_head": "7012f67b6d6f2ac568af2a774f20d91101c3912f",
-    "completed_tree": "3d11344f1c428e916faa02b5800a3f1829930d77",
+    "completed_at": 1797686055.47705,
+    "completed_head": "272f52f1f571faa359e16f8bfbfa2f1a63eb0127",
+    "completed_tree": "c6a9c0a56421f432fe77c8f7e9e9b15c569a055c",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797692483.02177,
+    "lease_until": 1797693184.05734,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T17-litmus-v17-audit-image",
-    "updated_at": 1797685283.02177
+    "task_id": "T18-litmus-v18-history",
+    "updated_at": 1797685984.05734
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[3/3] v11 delivered: pypdf layout-mode PDF tables with fallback + quiet logger, overlapping 16px-stride image block scanning with cross-image clone findings and fail-closed verification, per-column generic PDF duplicate guard, restored ADR-007 text + ADR-008; 6/6 AIKit gates passed, 115/115 tests; 20-paper live PLOS One sweep with --check-images: 20 audited, 0 verified false positives, 29 review findings, no stderr noise; sampled review packs verified offline",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T11-litmus-v11-layout-clones",
-      "timestamp": 1797626967.46241,
-      "timestamp_str": "2026-12-18 23:49:27",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T11-litmus-v11-layout-clones' completed successfully.",
-      "head": "466131a12b5033cbd86abfcb44703fde465c75e4",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T11-litmus-v11-layout-clones",
-      "timestamp": 1797627013.73763,
-      "timestamp_str": "2026-12-18 23:50:13"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/3] Stitch multi-row grouped PDF headers by nearest column anchor and extend caption context; [2/3] Add offset-shifted clone detection via bounded NCC grid with spatial tile coverage and fail-closed IMAGE_SHIFTED_CLONE verification; [3/3] Update README/ADR-009, pass 119-test suite + 6/6 AIKit gates, replay cached corpus + 15-paper live Scientific Reports PDF/image hunt, deliver",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Grouped PDF titles become readable headers (Control / Mean), shifted clones at non-stride offsets surface as review findings with verifiable packs, and live Scientific Reports audits exercise the PDF/image pipeline",
-        "mitigation": "Spatial tile coverage + high NCC/MAE/peak-margin thresholds + review-only tier; offline fixtures for grouped headers, within/cross shifted clones, unrelated textures; cached replay unchanged and live sweep 0 verified false positives",
-        "risks": "contract: PaperImage adds gray_grid/grid dims, new IMAGE_SHIFTED_CLONE code, grouped PDF headers change; dependency: scipy.signal.fftconvolve and existing numpy/Pillow; concurrency: NCC runs per-paper in workers with numpy/scipy CPU work, no shared mutable state; state: existing atomic cache/pack writes",
-        "why": "ADR-008 follow-ups: sub-16px arbitrary-offset clone alignment, multi-row PDF header stitching, and a broader live PDF corpus hunt"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "67ae792c7cc339e42a1e0bd7ff97cbe0feb590c5f13cbc43fbf2d7d4407b5637",
-      "status": "in_progress",
-      "task_id": "T12-litmus-v12-grouped-and-shifted",
-      "timestamp": 1797631083.9142,
-      "timestamp_str": "2026-12-19 00:58:03",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -376,6 +317,55 @@
       "task_id": "T17-litmus-v17-audit-image",
       "timestamp": 1797685381.81242,
       "timestamp_str": "2026-12-19 16:03:01"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add append-only audit verdict history ledger (history.py), --history on audit-table/audit-image, litmus history CLI, v18 tests, README/ADR-016; [2/2] Pass 145-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "impact_assessment": {
+        "benefits": "Stable finding-id history, unique/repeated summaries, tier filtering, fail-closed corrupt-ledger errors",
+        "mitigation": "5 new tests for summary, filtering, corrupt rejection, CLI and audit-image integration; 145 tests green; 6/6 gates",
+        "risks": "contract: new history.py module, --history flag, history subcommand and JSONL schema; dependency: none new; concurrency: append+fsync per batch; state: append-only ledger with header",
+        "why": "ADR-015 follow-up: audits had no durable record for tracking recurring findings over runs"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "b77b3c03fbcd3e76bce4d9b7fc3bf58f2813dedd8e6329f92368122102e2251a",
+      "status": "in_progress",
+      "task_id": "T18-litmus-v18-history",
+      "timestamp": 1797685915.06257,
+      "timestamp_str": "2026-12-19 16:11:55"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v18 delivered: append-only audit verdict history ledger with litmus history CLI, --history flags on audit-table/audit-image, fail-closed corrupt-ledger handling; 6/6 AIKit gates passed, 145/145 tests; README/ADR-016 updated",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T18-litmus-v18-history",
+      "timestamp": 1797685984.05734,
+      "timestamp_str": "2026-12-19 16:13:04"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T18-litmus-v18-history' completed successfully.",
+      "head": "272f52f1f571faa359e16f8bfbfa2f1a63eb0127",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T18-litmus-v18-history",
+      "timestamp": 1797686055.47705,
+      "timestamp_str": "2026-12-19 16:14:15"
     }
   ],
   "version": 1
