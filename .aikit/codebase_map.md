@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `53`
-- **Total Classes**: `67`
-- **Total Top-Level Functions**: `268`
-- **Total Class Methods**: `184`
-- **Total Source Lines**: `16031`
+- **Total Python Modules**: `55`
+- **Total Classes**: `68`
+- **Total Top-Level Functions**: `271`
+- **Total Class Methods**: `189`
+- **Total Source Lines**: `16379`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`53` module(s))
+- **Indexed**: python (`55` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -409,6 +409,18 @@
 **Functions:**
 - `def _load_font(size, mono)`
 - `def render_evidence_card(pack_dir, *, output_path)` - *Render a crisp 1200x675 PNG evidence card from a pack's verdict.json.*
+
+---
+
+### [`src/litmus/schedule.py`](src/litmus/schedule.py)
+> *Recurring audit schedule plan builder (cron, systemd timer, Windows Task Scheduler).*
+
+**Size**: `193` lines
+
+**Functions:**
+- `def _parse_at(at)`
+- `def cron_expression(frequency, at, weekday)` - *Return a 5-field cron expression for hourly/daily/weekly schedules.*
+- `def build_schedule_plan(*, query, out_dir, history_path, source, limit, workers, frequency, at, weekday, baseline_path, task_name, platform, extra_flags)` - *Build a deterministic recurring-sweep plan with commands for common schedulers.*
 
 ---
 
@@ -972,6 +984,21 @@
 - `def _finding(location, tier)`
 - `def _paper(doi)`
 - `def _load(path)`
+
+---
+
+### [`tests/test_v23_schedule.py`](tests/test_v23_schedule.py)
+> *Offline tests for v23: recurring schedule plan generation.*
+
+**Size**: `155` lines
+
+**Classes:**
+- `class TestSchedulePlan`
+  - Method `.test_cron_expressions_for_frequencies()`
+  - Method `.test_windows_plan_contains_audit_diff_and_schtasks()`
+  - Method `.test_cron_and_systemd_plan_formats()`
+  - Method `.test_invalid_platform_and_extra_flag_raise_usage_errors()`
+  - Method `.test_cli_schedule_prints_json_and_writes_plan_file()`
 
 ---
 
