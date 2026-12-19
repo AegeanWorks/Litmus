@@ -2,19 +2,33 @@
   "assets": {
     "logo": {
       "commit": "",
-      "generated_at": "2026-12-16T18:14:40",
+      "generated_at": "2026-12-19T15:27:28",
       "generator": "aikit",
       "path": "assets/logo.svg",
-      "review": null,
-      "status": "pending_review"
+      "review": {
+        "method": "structural",
+        "notes": "Structural review: project-specific lens motif, dark AegeanWorks palette, readable project name and updated open-source badge, valid SVG dimensions.",
+        "reviewed_at": "2026-12-19T15:27:35",
+        "reviewer": "agent:kilo:deepseek-v4.1-flash",
+        "score": 90,
+        "status": "approved"
+      },
+      "status": "approved"
     },
     "social_preview": {
       "commit": "",
-      "generated_at": "2026-12-16T18:14:40",
+      "generated_at": "2026-12-19T15:27:28",
       "generator": "aikit",
       "path": "assets/social-preview.svg",
-      "review": null,
-      "status": "pending_review"
+      "review": {
+        "method": "structural",
+        "notes": "Structural review: project-specific lens motif, dark AegeanWorks palette, readable project name and updated open-source badge, valid SVG dimensions.",
+        "reviewed_at": "2026-12-19T15:27:35",
+        "reviewer": "agent:kilo:deepseek-v4.1-flash",
+        "score": 90,
+        "status": "approved"
+      },
+      "status": "approved"
     }
   },
   "has_ui": false,

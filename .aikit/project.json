@@ -24,7 +24,7 @@
     "reproducibility",
     "science"
   ],
-  "ui_checked_at": "2026-12-16",
+  "ui_checked_at": "2026-12-19",
   "ui_evidence": [
     "src/litmus/cli.py"
   ],
