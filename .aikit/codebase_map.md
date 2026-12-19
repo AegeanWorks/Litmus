@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `51`
-- **Total Classes**: `65`
-- **Total Top-Level Functions**: `261`
-- **Total Class Methods**: `176`
-- **Total Source Lines**: `15632`
+- **Total Python Modules**: `52`
+- **Total Classes**: `66`
+- **Total Top-Level Functions**: `263`
+- **Total Class Methods**: `180`
+- **Total Source Lines**: `15759`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`51` module(s))
+- **Indexed**: python (`52` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -933,6 +933,24 @@
 
 **Functions:**
 - `def _fake_fetch(url, headers, timeout)`
+
+---
+
+### [`tests/test_v21_combined_history.py`](tests/test_v21_combined_history.py)
+> *Offline tests for v21: combined multi-ledger history summaries.*
+
+**Size**: `127` lines
+
+**Classes:**
+- `class TestCombinedHistory`
+  - Method `.test_directory_expands_per_job_batch_ledgers()`
+  - Method `.test_multiple_paths_merge_and_detect_repeated_findings()`
+  - Method `.test_empty_or_missing_inputs_fail_closed()`
+  - Method `.test_cli_history_merges_multiple_ledgers_and_directory()`
+
+**Functions:**
+- `def _finding(location, code)`
+- `def _paper(doi)`
 
 ---
 
