@@ -1,78 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797682975.80344,
-    "completed_head": "1b25b48da89d63ec5a2597f102e44c2dc13b71a4",
-    "completed_tree": "f1672e38db0d0465f442dc6dfda9eda5f1df6efc",
+    "completed_at": 1797684549.74117,
+    "completed_head": "cde5329986948f927eed41dd22b8c9ea2342dc12",
+    "completed_tree": "d2088b98994aa4335c35907c363c5615c4719696",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797690135.38819,
+    "lease_until": 1797691625.9552,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T15-litmus-v15-orientation-mit",
-    "updated_at": 1797682935.38819
+    "task_id": "T16-litmus-v16-affine",
+    "updated_at": 1797684425.9552
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[4/4] v9 scale & coverage delivered: spawn process executor, JSONL resumable checkpoints + progress events, independent-class corroboration scoring + --require-corroboration, exact vectorized R MT19937 runif/rnorm PRNG (verified against known R outputs), --seed-max, legacy .xls via xlrd + text fallback, conservative image forensics (--check-images) with reproduce verification, prefix-sum PRNG matcher speedup; 6/6 AIKit gates passed, 101/101 tests; 50-paper offline replay still 1 verified GRIM pack",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T09-litmus-v9-scale",
-      "timestamp": 1797595511.64012,
-      "timestamp_str": "2026-12-18 15:05:11",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T09-litmus-v9-scale' completed successfully.",
-      "head": "072970683f5d3a923cbe17882eb9601635f2f0b3",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T09-litmus-v9-scale",
-      "timestamp": 1797595573.17648,
-      "timestamp_str": "2026-12-18 15:06:13"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/3] Add PDF supplement text/table parsing (pypdf) and claim extraction from PDF pages; [2/3] Extract images from supplementary ZIPs (EPMC + direct), wire PDFs/ZIP images through sweep, and surface cross-sheet workbook duplicates at review tier with cross-table dedupe; [3/3] Update README/ADR, pass 109-test suite + 6/6 AIKit gates, verify live 12-paper PDF/image sweep, deliver",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "PDF supplements and ZIP images become auditable, PDF numeric runs feed PRNG/duplicate scans, PDF prose feeds GRIM/statcheck, cross-sheet reuse is visible without noise, and the test suite is deterministic under load",
-        "mitigation": "New v10 offline fixture tests for PDF pages/numeric tables/claims/PRNG/GRIM/statcheck, ZIP images, EPMC ZIP images, cross-sheet dedupe; 109 tests pass; live 12-paper sweep ran with zero crashes and zero verified false positives",
-        "risks": "contract: new pypdf dependency, PaperTable/PDF table ids and PDF claim locations, cross-sheet review findings; dependency: pypdf>=5.0 declared; concurrency: unchanged worker model, deterministic overlap test events; state: existing atomic cache/pack writes reused",
-        "why": "ADR-006 remaining work listed PDF text/table supplements, images embedded in supplementary ZIPs, and cross-sheet workbook duplicate alerts; a live 12-paper sweep also exposed a sleep-based concurrency test flake"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "240acf30a91343d71fc5bcd3021d0b447cf4b554097abbedb441d1a0618e9e1d",
-      "status": "in_progress",
-      "task_id": "T10-litmus-v10-supplements",
-      "timestamp": 1797622172.61243,
-      "timestamp_str": "2026-12-18 22:29:32",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -396,6 +337,55 @@
       "task_id": "T15-litmus-v15-orientation-mit",
       "timestamp": 1797682975.80344,
       "timestamp_str": "2026-12-19 15:22:55"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add small-angle rotated IMAGE_AFFINE_CLONE detection (images.py/evidence.py, v16 tests, README/ADR-014); [2/2] Pass 137-test suite + 6/6 gates, commit and push to public repo",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "impact_assessment": {
+        "benefits": "Small-angle rotated duplicate regions surface as offline-verifiable review findings",
+        "mitigation": "Review-only tier, angle allowlist and bounds checked fail-closed in reproduce.py, 4 new tests, 137 tests green, 6/6 gates",
+        "risks": "contract: new IMAGE_AFFINE_CLONE code and proof schema; dependency: none new; concurrency: affine scan is local per-image/pair; state: existing atomic writes unchanged",
+        "why": "ADR-012 follow-up: panels tilted by a few degrees evaded dihedral orientation and shifted clones"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "0f1287c30c8386447b4d01163c1aeb883285c99d4cb836a22f868c590eb3df76",
+      "status": "in_progress",
+      "task_id": "T16-litmus-v16-affine",
+      "timestamp": 1797684236.71945,
+      "timestamp_str": "2026-12-19 15:43:56"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v16 affine clones delivered: small-angle rotated IMAGE_AFFINE_CLONE within/cross detection with fail-closed reproduce.py verification; 6/6 AIKit gates passed, 137/137 tests; README/ADR-014 updated",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T16-litmus-v16-affine",
+      "timestamp": 1797684425.9552,
+      "timestamp_str": "2026-12-19 15:47:05"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T16-litmus-v16-affine' completed successfully.",
+      "head": "cde5329986948f927eed41dd22b8c9ea2342dc12",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T16-litmus-v16-affine",
+      "timestamp": 1797684549.74117,
+      "timestamp_str": "2026-12-19 15:49:09"
     }
   ],
   "version": 1
