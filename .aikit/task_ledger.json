@@ -1,78 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797684549.74117,
-    "completed_head": "cde5329986948f927eed41dd22b8c9ea2342dc12",
-    "completed_tree": "d2088b98994aa4335c35907c363c5615c4719696",
+    "completed_at": 1797685381.81242,
+    "completed_head": "7012f67b6d6f2ac568af2a774f20d91101c3912f",
+    "completed_tree": "3d11344f1c428e916faa02b5800a3f1829930d77",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797691625.9552,
+    "lease_until": 1797692483.02177,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T16-litmus-v16-affine",
-    "updated_at": 1797684425.9552
+    "task_id": "T17-litmus-v17-audit-image",
+    "updated_at": 1797685283.02177
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[3/3] v10 supplements delivered: pypdf PDF page/numeric-table extraction and PDF claim scanning, ZIP-embedded images for EPMC/direct supplements, cross-sheet workbook duplicate alerts with cross-table dedupe, deterministic concurrency tests; 6/6 AIKit gates passed (test gate 18.5s), 109/109 tests; live 12-paper PLOS/SciRep sweep with --check-images completed in 62.6s with 12 audited, 0 verified false positives, PDF tables and direct TIFF image processed",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T10-litmus-v10-supplements",
-      "timestamp": 1797622279.99378,
-      "timestamp_str": "2026-12-18 22:31:19",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T10-litmus-v10-supplements' completed successfully.",
-      "head": "9c9da1b4e6f3fbcf84b5c3dffd6c872f5d425c6e",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T10-litmus-v10-supplements",
-      "timestamp": 1797622329.84131,
-      "timestamp_str": "2026-12-18 22:32:09"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/3] Add coordinate-spaced PDF table extraction (pypdf layout mode with plain fallback) and silence pypdf stderr warnings; [2/3] Add overlapping-window within-image and cross-image block clone detection with fail-closed verification, plus per-column generic PDF duplicate guard; [3/3] Update README/ADR (fix ADR-007 escape corruption), pass 115-test suite + 6/6 AIKit gates, run 20-paper live PDF/image hunt, deliver",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Multi-word PDF headers align; repeated PDF pages and shifted/cross-image image clones surface as review findings with offline-verifiable packs; pypdf warnings no longer break JSON progress lines; correlation-matrix duplicate noise is suppressed; 4000x2250 TIFFs remain auditable",
-        "mitigation": "New v11 tests cover layout headers, layout failure fallback, shifted clone, cross-image clone, unrelated noise images, generic PDF guard; 115 tests pass; 20-paper live PLOS One hunt audited 20 papers in 102.9s with 0 verified false positives, all sampled review packs verified offline",
-        "risks": "contract: PaperImage adds block_fingerprints, layout-mode PDF extraction can change recovered headers/rows, new IMAGE_CROSS_BLOCK_DUPLICATE code; dependency: existing numpy/Pillow/pypdf only; concurrency: pypdf logger quieting is lock-protected, image/new scan deterministic; state: existing atomic writes unchanged",
-        "why": "ADR-007 follow-ups: layout-coordinate PDF tables, overlapping image-region clone detection, and a larger PDF-focused live hunt; ADR-007 text also had PowerShell backtick-escape corruption that needed cleanup"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "52edc484dd8e8e8da7bebd2367ebd091536166a8953e6779fec100fad2cae8c6",
-      "status": "in_progress",
-      "task_id": "T11-litmus-v11-layout-clones",
-      "timestamp": 1797626947.20992,
-      "timestamp_str": "2026-12-18 23:49:07",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -386,6 +327,55 @@
       "task_id": "T16-litmus-v16-affine",
       "timestamp": 1797684549.74117,
       "timestamp_str": "2026-12-19 15:49:09"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add standalone litmus audit-image CLI with offline-verifiable image packs (cli.py, inventory, README, v17 tests, ADR-015); [2/2] Pass 140-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "impact_assessment": {
+        "benefits": "One-command local image audits with evidence packs, thread drafts and offline verification",
+        "mitigation": "3 new CLI tests including pack verification and usage errors; 140 tests green; 6/6 gates",
+        "risks": "contract: new audit-image subcommand and JSON summary; dependency: none new; concurrency: single-process local CLI; state: existing atomic pack writes",
+        "why": "Image forensics was only reachable via network sweep; local figures need a direct auditing command"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "7b6d5d3133ad8c85d18d7ea3657a383cbc1bd08c4bdf8356685528aa0ddf8c3f",
+      "status": "in_progress",
+      "task_id": "T17-litmus-v17-audit-image",
+      "timestamp": 1797685131.62747,
+      "timestamp_str": "2026-12-19 15:58:51"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v17 delivered: standalone litmus audit-image CLI emits offline-verifiable image packs and thread drafts; 6/6 AIKit gates passed, 140/140 tests; README/ADR-015 updated",
+      "files_affected": [],
+      "head": "550eb3f03172094a87fed4d1fb7c3f28d678932e",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T17-litmus-v17-audit-image",
+      "timestamp": 1797685283.02177,
+      "timestamp_str": "2026-12-19 16:01:23"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T17-litmus-v17-audit-image' completed successfully.",
+      "head": "7012f67b6d6f2ac568af2a774f20d91101c3912f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T17-litmus-v17-audit-image",
+      "timestamp": 1797685381.81242,
+      "timestamp_str": "2026-12-19 16:03:01"
     }
   ],
   "version": 1
