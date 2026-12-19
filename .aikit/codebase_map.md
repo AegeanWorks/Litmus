@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `50`
-- **Total Classes**: `64`
-- **Total Top-Level Functions**: `258`
-- **Total Class Methods**: `172`
-- **Total Source Lines**: `15444`
+- **Total Python Modules**: `51`
+- **Total Classes**: `65`
+- **Total Top-Level Functions**: `259`
+- **Total Class Methods**: `176`
+- **Total Source Lines**: `15575`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`50` module(s))
+- **Indexed**: python (`51` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -914,6 +914,23 @@
 
 **Functions:**
 - `def _paper_result(status, findings)`
+
+---
+
+### [`tests/test_v20_batch_history.py`](tests/test_v20_batch_history.py)
+> *Offline tests for v20: per-job history ledgers in batch runs.*
+
+**Size**: `131` lines
+
+**Classes:**
+- `class TestBatchHistory`
+  - Method `.test_batch_history_dir_writes_per_job_ledgers()`
+  - Method `.test_job_level_history_path_overrides_history_dir()`
+  - Method `.test_invalid_job_history_fails_job_with_guidance()`
+  - Method `.test_cli_batch_exposes_history_dir_flag()`
+
+**Functions:**
+- `def _fake_fetch(url, headers, timeout)`
 
 ---
 
