@@ -7,14 +7,14 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `55`
-- **Total Classes**: `68`
-- **Total Top-Level Functions**: `274`
-- **Total Class Methods**: `189`
-- **Total Source Lines**: `16482`
+- **Total Python Modules**: `56`
+- **Total Classes**: `69`
+- **Total Top-Level Functions**: `276`
+- **Total Class Methods**: `193`
+- **Total Source Lines**: `16601`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`55` module(s))
+- **Indexed**: python (`56` module(s))
 - **Not indexed by this map**: none (all source languages are indexed)
 
 ---
@@ -1002,6 +1002,24 @@
   - Method `.test_cron_and_systemd_plan_formats()`
   - Method `.test_invalid_platform_and_extra_flag_raise_usage_errors()`
   - Method `.test_cli_schedule_prints_json_and_writes_plan_file()`
+
+---
+
+### [`tests/test_v24_verify_all.py`](tests/test_v24_verify_all.py)
+> *Offline tests for v24: recursive verify-all over evidence packs.*
+
+**Size**: `119` lines
+
+**Classes:**
+- `class TestVerifyAll`
+  - Method `.test_discovers_nested_packs_and_verifies_all()`
+  - Method `.test_tampered_pack_is_reported_as_failed()`
+  - Method `.test_single_pack_directory_and_missing_roots()`
+  - Method `.test_cli_verify_all_exit_codes_and_json()`
+
+**Functions:**
+- `def _table()`
+- `def _paper()`
 
 ---
 
