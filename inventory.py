@@ -4,6 +4,7 @@ if __name__ == "__main__":
     print("cli|audit-table|litmus.cli:main")
     print("cli|audit-image|litmus.cli:main")
     print("cli|history|litmus.cli:main")
+    print("cli|report|litmus.cli:main")
     print("cli|schedule|litmus.cli:main")
     print("cli|verify|litmus.cli:main")
     print("cli|verify-all|litmus.cli:main")

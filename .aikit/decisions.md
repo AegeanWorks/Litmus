@@ -16,14 +16,14 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-24 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+25 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (3): 1, 6, 22
 - **ledger** (5): 6, 16, 17, 18, 19
 - **license** (1): 13
-- **other** (14): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21, 23, 24
+- **other** (15): 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 20, 21, 23, 24, 25
 - **state** (2): 3, 8
 
 <!-- adr-index:end -->
@@ -195,3 +195,10 @@ Entries are listed under every subject their title names, so a number can appear
 - **Context**: ADR-023 listed the queue, but editors still had to open each pack's `thread.md` individually to copy approved or draft threads into X. Posting must stay manual (no X API integration), so a single ready-to-copy bundle is the safe bridge.
 - **Decision**: Add `export_threads(roots, status="approved")` in `xthreads.py`: reuse `list_thread_queue`, rebuild each thread's posts from `verdict.json` with `build_thread_posts`, and only include packs whose recomputed post hashes still match `thread.status.json` `post_hashes` (tampered or stale threads are skipped). Return per-thread pack path, finding id, DOI, reviewer, approval timestamp, posts, weighted lengths and hashes. Add `render_threads_markdown(export)` producing one Markdown bundle with per-post 280-weight labels. Add `litmus thread-export ROOTS... [--status draft|approved] [--out PATH]`: prints Markdown by default, or writes it atomically and prints a JSON summary with `--out`; exit 2 with `Why:`/`Fix:` for invalid/missing roots. Register in `inventory.py` and document in the README.
 - **Consequences**: Approved threads can be reviewed and posted manually from one file, and threads whose content no longer matches the approved hashes are excluded. 4 new v26 tests cover approved/draft selection, hash-tamper exclusion, missing roots and CLI bundle writing; suite is 177 tests.
+
+### ADR-025: Corpus report over existing Evidence Packs (`litmus report`)
+- **Date**: 2026-12-19
+- **Status**: Accepted
+- **Context**: After sweeps, batches and local audits, packs accumulate under `findings/`, but there was no corpus-level summary of which papers produced which findings, tier and code distributions, or the verified subset for review before drafting disclosure threads.
+- **Decision**: Add `src/litmus/report.py` with `build_corpus_report(roots, tier=None)` reusing `discover_evidence_packs`; parse each pack's `verdict.json`, count malformed packs separately, and aggregate `papers_count`, `findings_count`, `verified_count`, `review_count`, `by_tier`, `by_detector`, `by_code`, per-paper finding/verified/review counts, and the `verified_findings` list. Add `render_corpus_report_text(report)` for compact human output. Add `litmus report ROOTS... [--tier ...] [--json] [--out PATH]`: text report by default, full JSON with `--json`, atomic JSON write with `--out`; exit 0 when no malformed packs, 1 when malformed packs exist and 2 for invalid tiers or missing roots. Register in `inventory.py` and document in the README.
+- **Consequences**: A findings corpus can be triaged and counted in one command, with verified findings called out for human review. 5 new v27 tests cover aggregation, tier filtering, malformed verdict handling, fail-closed inputs and CLI text/JSON/out output; suite is 182 tests.

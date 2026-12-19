@@ -257,6 +257,26 @@ def _cmd_thread_queue(args: argparse.Namespace) -> int:
     return 0 if summary["other_count"] == 0 else 1
 
 
+def _cmd_report(args: argparse.Namespace) -> int:
+    from litmus.io_utils import write_atomic_text
+    from litmus.report import build_corpus_report, render_corpus_report_text
+
+    try:
+        report = build_corpus_report(
+            [Path(p) for p in args.roots], tier=args.tier
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    if args.out:
+        write_atomic_text(Path(args.out), json.dumps(report, indent=2) + "\n")
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(render_corpus_report_text(report))
+    return 0 if report["malformed_packs"] == 0 else 1
+
+
 def _cmd_verify_all(args: argparse.Namespace) -> int:
     from litmus.evidence import verify_evidence_packs
 
@@ -606,6 +626,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-plan", default=None, help="Write the JSON plan to this path"
     )
     p_schedule.set_defaults(func=_cmd_schedule)
+
+    p_report = sub.add_parser(
+        "report",
+        help="Summarize existing Evidence Packs under one or more roots by paper, tier and code.",
+    )
+    p_report.add_argument(
+        "roots", nargs="+", help="Pack directories or parent directories containing packs"
+    )
+    p_report.add_argument(
+        "--tier",
+        choices=("VERIFIED_ANOMALY", "NEEDS_HUMAN_REVIEW"),
+        default=None,
+        help="Only include packs at this confidence tier",
+    )
+    p_report.add_argument(
+        "--json", action="store_true", help="Emit the full JSON corpus report"
+    )
+    p_report.add_argument(
+        "--out", default=None, help="Write the full JSON report atomically to this path"
+    )
+    p_report.set_defaults(func=_cmd_report)
 
     p_verify = sub.add_parser("verify", help="Verify an evidence pack offline via reproduce.py.")
     p_verify.add_argument("pack_dir", help="Path to an evidence pack directory")
