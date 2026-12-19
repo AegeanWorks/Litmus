@@ -1,80 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797686790.97819,
-    "completed_head": "ff0f3845783eab2c762cf6a9d7ef877740876609",
-    "completed_tree": "920b625aedefec755a4d694bc6fb73e8ce96d948",
+    "completed_at": 1797687840.5532,
+    "completed_head": "d3bc4ec5fb11cbf5634764a3bedcc76210202730",
+    "completed_tree": "7f0f326f0ab01e71a4169aceb09334215801162a",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1797693917.98242,
+    "lease_until": 1797694890.48551,
     "owner": "kilo:deepseek-v4.1-flash",
     "started_by": "kilo:deepseek-v4.1-flash",
     "status": "completed",
-    "task_id": "T19-litmus-v19-sweep-history",
-    "updated_at": 1797686717.98242
+    "task_id": "T20-litmus-v20-batch-history",
+    "updated_at": 1797687690.48551
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "checklists": "passed",
-      "description": "[3/3] v13 delivered: rescaled within-image clone detection, canvas-scale-normalized cross-image shifted clones, 256px clone grid with reusable FFT NCC engine, JATS colspan span-group guard, wide-table review guard; 6/6 AIKit gates passed, 126/126 tests; live PLOS One 2023-2024 cache replay dropped from 13 false VERIFIED packs to 0, cached 12-paper replay unchanged at 25 review findings",
-      "files_affected": [],
-      "head": "0e1260d7f7d9317f1f4533adb4435bc3bae769f9",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "T13-litmus-v13-scaled-and-guards",
-      "timestamp": 1797667494.5718,
-      "timestamp_str": "2026-12-19 11:04:54",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'T13-litmus-v13-scaled-and-guards' completed successfully.",
-      "head": "04b46c8a1b7b8028c504cc308ad579a53b7eb788",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "T13-litmus-v13-scaled-and-guards",
-      "timestamp": 1797667793.62436,
-      "timestamp_str": "2026-12-19 11:09:53"
-    },
-    {
-      "agent": "kilo:deepseek-v4.1-flash",
-      "description": "[1/2] Collapse >5 duplicate column pairs between the same two tables into one verifiable review summary finding; [2/2] Update README/ADR-011, pass 129-test suite + 6/6 AIKit gates, replay PLOS 2023-2024 and cached 12-paper corpora, deliver",
-      "files_affected": [],
-      "head": "f7791e27830714a57973e6332336972abd02c8de",
-      "impact_assessment": {
-        "benefits": "Table-pair duplicate floods become one clear finding with total count, sample locations, and representative verifiable pair; stale review noise drops 302 -> 35 on the PLOS 2023-2024 cache",
-        "mitigation": "3 new v14 tests; cached replay check; unchanged same-table behavior; 129 tests green",
-        "risks": "contract: collapsed finding location/summary/proof add collapse fields, codes unchanged; dependency: none new; concurrency: grouping is local to one detector call; state: representative pair keeps existing offline verifier compatible",
-        "why": "ADR-010 follow-up: duplicated supplementary workbooks produced 267 individual review findings for a 256-column vector table"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "c137b65f3d9f0c4471fdf5963fd97e3aa40b57422f83cc51377228adc10134ec",
-      "status": "in_progress",
-      "task_id": "T14-litmus-v14-collapse",
-      "timestamp": 1797669412.01565,
-      "timestamp_str": "2026-12-19 11:36:52",
-      "workspaces": [
-        {
-          "name": "litmus",
-          "path": "projects/litmus"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek-v4.1-flash",
       "checklists": "passed",
@@ -355,6 +294,55 @@
       "task_id": "T19-litmus-v19-sweep-history",
       "timestamp": 1797686790.97819,
       "timestamp_str": "2026-12-19 16:26:30"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "description": "[1/2] Add per-job batch history ledgers (run_batch history_dir/job history override, batch --history-dir, v20 tests, README/ADR-018); [2/2] Pass 152-test suite + 6/6 gates, commit and push",
+      "files_affected": [],
+      "head": "98bd2ba58b8b01da354bd08b7d8038bda2a8ea8f",
+      "impact_assessment": {
+        "benefits": "Each batch job writes its own readable history ledger without concurrent append contention",
+        "mitigation": "4 new tests for per-job ledgers, overrides, validation errors and CLI flag; 152 tests green; 6/6 gates",
+        "risks": "contract: run_batch history_dir param, job history option and history_path result field; dependency: none new; concurrency: per-job separate ledgers; state: append+fsync JSONL",
+        "why": "ADR-017 follow-up: batch runs did not forward history recording per job"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "14be7b3e0eb6621aeb9e6c2d0c799dc537b41776eb34916189bc78d0014f81bf",
+      "status": "in_progress",
+      "task_id": "T20-litmus-v20-batch-history",
+      "timestamp": 1797687620.65686,
+      "timestamp_str": "2026-12-19 16:40:20"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "checklists": "passed",
+      "description": "[2/2] v20 delivered: batch jobs write isolated per-job history ledgers via --history-dir or manifest history override; 6/6 AIKit gates passed, 152/152 tests; README/ADR-018 updated",
+      "files_affected": [],
+      "head": "935499d737ba3ba1ffff941ef42a9a290e778c72",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "T20-litmus-v20-batch-history",
+      "timestamp": 1797687690.48551,
+      "timestamp_str": "2026-12-19 16:41:30"
+    },
+    {
+      "agent": "kilo:deepseek-v4.1-flash",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'T20-litmus-v20-batch-history' completed successfully.",
+      "head": "d3bc4ec5fb11cbf5634764a3bedcc76210202730",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "T20-litmus-v20-batch-history",
+      "timestamp": 1797687840.5532,
+      "timestamp_str": "2026-12-19 16:44:00"
     }
   ],
   "version": 1
