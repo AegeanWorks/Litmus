@@ -214,6 +214,7 @@ detector/code pairs print `UNSUPPORTED:` and exit non-zero instead of passing.
 ```text
 litmus/
 ├── .gitattributes            <- LF line endings on every platform
+├── .github/                  <- CI workflow and Dependabot configuration
 ├── .gitignore                <- transient AIKit state excluded
 ├── ASSETS.md                 <- Asset/data manifest: what the license covers
 ├── COMMERCIAL.md             <- Licensing note: MIT, no separate commercial license
